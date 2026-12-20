@@ -28,6 +28,8 @@ vosk-model*/
 tests/audio/
 demo_samples/
 demo_output/
+debug_audio/
+**/debug_audio/
 test-results/
 playwright-report/
 

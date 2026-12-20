@@ -1,48 +1,21 @@
-import math
+"""Backward-compatible wrapper delegating to the unified PyAV audio loader."""
 
-import numpy as np
-import soundfile as sf
-from scipy.signal import resample_poly
+from __future__ import annotations
 
-
-TARGET_SAMPLE_RATE = 16000
+from audio.loader import (
+    TARGET_SAMPLE_RATE,
+    decode_audio_bytes,
+    decode_audio_file,
+)
 
 
 def load_audio(file_path: str):
-    """
-    Load audio as a mono floating-point waveform
-    at 16 kHz.
+    """Load and condition audio as a mono 16 kHz float32 waveform in [-1, 1]."""
+    audio, meta = decode_audio_file(file_path, target_sr=TARGET_SAMPLE_RATE, condition=True)
+    return audio, int(meta.sample_rate)
 
-    Uses soundfile + polyphase resampling as a fast path
-    (avoiding librosa's cold-start overhead on WAV/FLAC/OGG),
-    falling back to librosa if needed.
-    """
 
-    try:
-        audio, sample_rate = sf.read(file_path, dtype="float32", always_2d=False)
-
-        if audio.ndim > 1:
-            audio = np.mean(audio, axis=1, dtype=np.float32)
-
-        if sample_rate != TARGET_SAMPLE_RATE and len(audio) > 0:
-            gcd = math.gcd(int(sample_rate), TARGET_SAMPLE_RATE)
-            up = TARGET_SAMPLE_RATE // gcd
-            down = int(sample_rate) // gcd
-            audio = resample_poly(audio, up, down).astype(np.float32)
-            sample_rate = TARGET_SAMPLE_RATE
-        else:
-            audio = audio.astype(np.float32, copy=False)
-
-        return audio, int(sample_rate)
-    except Exception:
-        import librosa
-
-        audio, sample_rate = librosa.load(
-            file_path,
-            sr=TARGET_SAMPLE_RATE,
-            mono=True,
-        )
-
-        audio = audio.astype(np.float32)
-
-        return audio, sample_rate
+def load_audio_from_bytes(data: bytes, filename: str = "audio.wav"):
+    """Load and condition audio bytes in memory as a mono 16 kHz float32 waveform."""
+    audio, meta = decode_audio_bytes(data, filename=filename, target_sr=TARGET_SAMPLE_RATE, condition=True)
+    return audio, int(meta.sample_rate), meta

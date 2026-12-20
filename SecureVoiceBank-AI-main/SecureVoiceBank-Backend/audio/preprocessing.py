@@ -1,72 +1,22 @@
-import shutil
-import subprocess
-import sys
-from pathlib import Path
+"""Backward-compatible WAV conversion helper powered by the unified PyAV loader."""
+
+from __future__ import annotations
+
 import tempfile
+from pathlib import Path
 
-
-def _resolve_ffmpeg() -> str:
-    ffmpeg_path = shutil.which("ffmpeg")
-    if ffmpeg_path:
-        return ffmpeg_path
-
-    env_ffmpeg = Path(sys.executable).resolve().parent / "ffmpeg"
-    if env_ffmpeg.exists():
-        return str(env_ffmpeg)
-
-    return "ffmpeg"
+from audio.loader import TARGET_SAMPLE_RATE, decode_audio_file, encode_wav_bytes
 
 
 def convert_to_wav(input_path: str) -> str:
-    """
-    Convert an input audio file to:
-    - WAV
-    - mono
-    - 16 kHz
-    - PCM 16-bit
-    """
+    """Convert any supported audio file to 16 kHz mono PCM16 WAV using unified PyAV decoding."""
+    audio, meta = decode_audio_file(input_path, target_sr=TARGET_SAMPLE_RATE, condition=True)
+    wav_bytes = encode_wav_bytes(audio, meta.sample_rate)
 
-    input_path = Path(input_path)
-
-    output_file = tempfile.NamedTemporaryFile(
-        suffix=".wav",
-        delete=False
-    )
+    output_file = tempfile.NamedTemporaryFile(suffix=".wav", delete=False)
     output_path = output_file.name
-    output_file.close()
-
-    command = [
-        _resolve_ffmpeg(),
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-y",
-        "-i",
-        str(input_path),
-        "-ac",
-        "1",
-        "-ar",
-        "16000",
-        "-sample_fmt",
-        "s16",
-        output_path,
-    ]
-
     try:
-        subprocess.run(
-            command,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            check=True,
-        )
-    except subprocess.CalledProcessError as error:
-        Path(output_path).unlink(missing_ok=True)
-        stderr_text = (error.stderr or b"").decode("utf-8", errors="ignore").strip()
-        raise RuntimeError(
-            f"ffmpeg audio conversion failed: {stderr_text or error}"
-        ) from error
-    except Exception:
-        Path(output_path).unlink(missing_ok=True)
-        raise
-
+        output_file.write(wav_bytes)
+    finally:
+        output_file.close()
     return output_path
