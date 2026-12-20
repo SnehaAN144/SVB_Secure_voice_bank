@@ -1,6 +1,20 @@
 # Changelog — Live Microphone Detection & Unified Audio Pipeline
 
-## Unreleased (2026-12-20)
+## v2 Recalibration & Decision Logic Fix (2026-12-21)
+
+### Root Causes & Fixes
+1. **Window-1 hysteresis override bug (`SecureVoiceBank-Backend/audio/decision.py`):**
+   - Previously, `_opposite_streak` checked noisy single-window `last_p` instead of the smoothed aggregate `agg`, `current_snapshot()` mutated `_opposite_streak` on read-only `update_voiced_only()` calls, and `finalize()` could remain trapped on Window 1's lock whenever `agg` fell inside `[threshold - hysteresis_margin, threshold]` (reproduced on `test/ai/ai_07.mpeg`: Window 1 `78.64%` kept `AI_GENERATED` even after Windows 4–7 converged to `25.10% < 32.5%`).
+   - Fixed by moving live hysteresis updates into `_advance_live_state()` (called strictly once per new window in `update()`), tracking consecutive windows where the **smoothed** `agg` disagrees with `_locked_label`, and making `finalize()` unconditionally follow the converged smoothed score (`agg >= threshold ? AI_GENERATED : HUMAN`). Added regression test `test_first_window_never_overrides_converged_smoothed_score`.
+   - Added optional mode-specific threshold resolution (`CalibrationConfig.for_mode("upload" | "live")`) to support Option B comparison cleanly.
+2. **Short-clip (`3.0–4.03 s`) live flush parity (`SecureVoiceBank-Backend/audio/live_stream.py`):**
+   - Upgraded `LiveDetectionSession.evaluate(force_flush=True)` so clips whose total voiced length ends between `3.0 s` and `4.0375 s` replace the partial early preview with the full voiced clip on Stop, tightening Upload-vs-Live parity across short utterances.
+3. **Multi-Dataset Recalibration & Verification (`scripts/calibrate.py`, `config/calibration.json`, `docs/live_eval.md`, `.gitignore`):**
+   - Audited read-only ITW (`E:\SecureVoiceBank-data\itw_sample`, 200 `.wav` clips, 43 speaker-disjoint speakers, 0 leakage, `-4.16 dB` raw loudness gap) and own-mic (`SecureVoiceBank-Backend/data`, 30 clips, 0 leakage, `.mpeg`/`.wav`/`.mp3` format bias). Added `data/`, `data_raw/`, `*.zip`, `*.wav`, `*.mp3`, `*.mpeg` to `.gitignore`.
+   - Backed up v1 config to `SecureVoiceBank-Backend/config/calibration_v1_backup.json`. Compared Options (a) global weighted, (b) separate upload/live, and (c) own-mic-only strictly on `val` balanced accuracy + EER; selected Option A and locked `config/calibration.json` (`threshold = 0.325`, uncertain `[0.29, 0.36]`, hysteresis `±0.06`) with DF-Arena 1B weights completely frozen.
+   - Exported raw & aggregated per-file scores for all 230 clips × 4 conditions (`920` rows) to `SecureVoiceBank-Backend/config/per_file_scores.csv` / `.json`, and evaluated held-out `ITW test` (40 clips) and `own test` (6 clips) separately once in `docs/live_eval.md`.
+
+## v1 Live Pipeline Overhaul (2026-12-20)
 
 ### Root Causes Audited (`docs/live_audit.md`)
 1. **Zero-padding bias (`AUD-01`, CRITICAL):** `models/detector.py` zero-padded `< 64,600`-sample windows, whereas DF-Arena 1B expects repeat/tile padding (`np.tile`). Digital zeros alone score `p_spoof = 0.7660`, spiking short live human chunks from `~1.5%` to `48%–73%` AI.

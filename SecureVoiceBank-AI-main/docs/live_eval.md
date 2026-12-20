@@ -1,124 +1,131 @@
-# SecureVoiceBank-AI Live Detection Calibration & Evaluation Report
+# SecureVoiceBank-AI Live Detection Recalibration & Evaluation Report
 
-**Generated:** 2026-12-20 22:35:58  
+**Generated:** 2026-12-21 00:19:25  
 **Model:** DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`, **weights frozen — zero retraining**)  
 **Device:** `cuda:0`  
 
 ---
 
-## 1. Dataset Split, Format-Bias & Leakage Audit (`SecureVoiceBank-Backend/data/`)
+## 1. Dataset Verification & Leakage Audit (Read-Only)
 
-| Split | Class | Total | `.wav` | `.mp3` | `.mpeg` |
-|---|---|---:|---:|---:|---:|
-| `train` | `ai` | 9 | 2 | 0 | 7 |
-| `train` | `human` | 9 | 0 | 0 | 9 |
-| `val` | `ai` | 3 | 0 | 1 | 2 |
-| `val` | `human` | 3 | 0 | 0 | 3 |
-| `test` | `ai` | 3 | 1 | 0 | 2 |
-| `test` | `human` | 3 | 0 | 0 | 3 |
+### Counts per Dataset, Split, and Class
 
-- **Format Bias Detected:** `True` — `ai` has `3` `.wav` + `1` `.mp3` + `11` `.mpeg`, while `human` has `0` `.wav` + `15` `.mpeg`. To prevent learning file format, calibration transcoded every `train + val` file into WAV, MP3-128 kbps, and MP3-64 kbps in a temporary cache (cleaned up after calibration; originals untouched).
-- **Exact MD5 Duplicates Across Splits:** `0`
-- **Cross-Split Near-Duplicates:** `0`
+| Dataset | Split | Human | AI | Total | Format(s) |
+|---|---|---:|---:|---:|---|
+| ITW (`E:\SecureVoiceBank-data\itw_sample`) | `train` | 60 | 60 | 120 | `H:{'.wav': 60} / AI:{'.wav': 60}` |
+| ITW (`E:\SecureVoiceBank-data\itw_sample`) | `val` | 20 | 20 | 40 | `H:{'.wav': 20} / AI:{'.wav': 20}` |
+| ITW (`E:\SecureVoiceBank-data\itw_sample`) | `test` | 20 | 20 | 40 | `H:{'.wav': 20} / AI:{'.wav': 20}` |
+| Own-Mic (`SecureVoiceBank-Backend\data`) | `train` | 9 | 9 | 18 | `H:{'.mpeg': 9} / AI:{'.wav': 2, '.mpeg': 7}` |
+| Own-Mic (`SecureVoiceBank-Backend\data`) | `val` | 3 | 3 | 6 | `H:{'.mpeg': 3} / AI:{'.mp3': 1, '.mpeg': 2}` |
+| Own-Mic (`SecureVoiceBank-Backend\data`) | `test` | 3 | 3 | 6 | `H:{'.mpeg': 3} / AI:{'.mpeg': 2, '.wav': 1}` |
 
----
+### Leakage, Duration & Loudness Checks
 
-## 2. Calibrated Decision Parameters (`config/calibration.json`)
-
-- **Decision Threshold:** `32.5%` (`0.325`)
-- **Uncertain Band:** `[29.0%, 36.0%]` (narrow zone; automatically resolves after `5.0 s` of voiced speech / `3` windows)
-- **Hysteresis Margin:** `±8.0%` (requires `3` consecutive windows beyond hysteresis bound to switch a locked verdict)
-- **Minimum Voiced Speech Gate:** `3.0 s` (`LISTENING` until met)
-- **Sliding Windows:** `4.0375 s` window, `1.0 s` hop, `min_window_seconds = 2.0 s` (no zero-padding)
-- **Temporal Smoother:** `0.5 × EMA(α=0.25) + 0.5 × Median(W=11)`
+- **ITW Speaker Separation (`manifest.csv`):** `43` unique speakers (`train=25`, `val=11`, `test=7`), **`0` leaked speakers**, **`0` cross-split MD5 duplicates**, **`0` cross-split near-duplicates**.
+- **Own-Mic Leakage:** **`0` cross-split MD5 duplicates**, **`0` cross-split near-duplicates**, **`0` overlaps with ITW**.
+- **ITW Durations & Loudness:** Human `4.01–23.75 s` (median `6.01 s`), raw RMS median `-24.29 dBFS`; AI `4.04–20.47 s` (median `7.61 s`), raw RMS median `-28.44 dBFS`.
+- **Own-Mic Durations & Loudness:** Human `11.78–14.3 s` (median `13.16 s`), raw RMS median `-14.84 dBFS`; AI `10.0–236.09 s` (median `13.67 s`), raw RMS median `-15.78 dBFS`.
+- **Bias Warnings:**
+  - ITW: `LOUDNESS_GAP: human RMS median=-24.29 dBFS (mean -24.92) vs ai RMS median=-28.44 dBFS (mean -28.94), delta_median=-4.16 dB` (mitigated by `-20 dBFS` RMS normalization + per-window normalization prior to DF-Arena).
+  - Own-Mic: `FORMAT_BIAS: human formats={'.mpeg': 15} vs ai formats={'.wav': 3, '.mpeg': 11, '.mp3': 1}` (mitigated by unified in-process PyAV decoding across all formats).
 
 ---
 
-## 3. Format & Compression Robustness (`train + val`, 24 files)
+## 2. Decision Logic Bug Fix (`audio/decision.py`)
 
-| Class | Mean WAV AI % | Mean MP3-128k AI % | Mean MP3-64k AI % | Max |Δ(128k−WAV)| | Max |Δ(64k−WAV)| |
-|---|---:|---:|---:|---:|---:|
-| `ai` | 62.64% | 60.74% | 62.74% | 6.49% | 9.53% |
-| `human` | 17.96% | 17.77% | 19.11% | 3.15% | 19.99% |
+In v1, `TemporalDecisionEngine` let Window 1 (`78.64%` on `test/ai/ai_07.mpeg`) override all 6 subsequent windows (`11.4%–35.9%`, converged smoothed score `25.10% < 32.5%`) because:
+1. `_opposite_streak` inspected the single noisy raw window (`last_p`) instead of the smoothed aggregate (`agg`), resetting on any single raw blip.
+2. Even on `finalize()`, the `±8%` hysteresis floor (`24.5%`) trapped `agg = 25.10%` at `AI_GENERATED`.
+3. `current_snapshot()` mutated `_opposite_streak` on read-only `update_voiced_only()` calls.
 
----
-
-## 4. `train + val` Calibration Performance (24 Files: 12 AI + 12 Human)
-
-| Condition | Accuracy | Balanced Acc | AI Recall | Human Recall | F1 | ROC-AUC | EER |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `upload_clean` | 91.7% | 91.7% | 100.0% | 83.3% | 0.923 | 0.9236 | 0.1667 |
-| `live_clean` | 91.7% | 91.7% | 100.0% | 83.3% | 0.923 | 0.9306 | 0.1667 |
-| `live_mic_sim` | 79.2% | 79.2% | 91.7% | 66.7% | 0.815 | 0.8472 | 0.2083 |
-| `fmt_wav` | 91.7% | 91.7% | 100.0% | 83.3% | 0.923 | 0.9236 | 0.1667 |
-| `fmt_mp3_128k` | 87.5% | 87.5% | 91.7% | 83.3% | 0.880 | 0.8958 | 0.125 |
-| `fmt_mp3_64k` | 91.7% | 91.7% | 100.0% | 83.3% | 0.923 | 0.8889 | 0.0833 |
-| `pooled_all_formats_and_mic` | 88.3% | 88.3% | 96.7% | 80.0% | 0.892 | 0.8922 | 0.1583 |
-
-### Per-File `train + val` Scores (Upload vs. Simulated Live Clean vs. Simulated Live Mic)
-
-| File | True | Upload Clean | Live Clean (Δ) | Live Sim-Mic | Live Flips | First Verdict (Voiced s) |
-|---|---|---:|---:|---:|---:|---:|
-| `train/ai/ai_01.wav` | AI | AI (99.7%) | AI (99.7%, +0.00%) OK | AI (93.5%) | 0 | 3.73s |
-| `train/ai/ai_02.wav` | AI | AI (95.4%) | AI (95.4%, +0.00%) OK | AI (57.5%) | 0 | 3.95s |
-| `train/ai/ai_03.mpeg` | AI | AI (47.5%) | AI (47.5%, -0.02%) OK | AI (53.0%) | 0 | 3.00s |
-| `train/ai/ai_04.mpeg` | AI | AI (46.4%) | AI (46.4%, +0.02%) OK | AI (46.2%) | 0 | 3.62s |
-| `train/ai/ai_05.mpeg` | AI | AI (38.5%) | AI (38.5%, -0.01%) OK | AI (49.3%) | 1 | 3.36s |
-| `train/ai/ai_06.mpeg` | AI | AI (66.3%) | AI (66.3%, -0.01%) OK | AI (64.6%) | 1 | 3.77s |
-| `train/ai/ai_11.mpeg` | AI | AI (49.6%) | AI (49.7%, +0.02%) OK | AI (61.7%) | 1 | 3.59s |
-| `train/ai/ai_12.mpeg` | AI | AI (64.3%) | AI (64.3%, -0.01%) OK | AI (79.0%) | 0 | 3.95s |
-| `train/ai/ai_13.mpeg` | AI | AI (92.1%) | AI (92.1%, +0.00%) OK | AI (95.3%) | 0 | 4.89s |
-| `train/human/human_01.mpeg` | HUMAN | HUMAN (3.4%) | HUMAN (3.4%, +0.00%) OK | HUMAN (3.5%) | 0 | 3.99s |
-| `train/human/human_02.mpeg` | HUMAN | HUMAN (1.2%) | HUMAN (1.2%, +0.00%) OK | HUMAN (2.4%) | 0 | 3.00s |
-| `train/human/human_03.mpeg` | HUMAN | HUMAN (5.5%) | HUMAN (5.5%, +0.01%) OK | HUMAN (5.4%) | 0 | 3.00s |
-| `train/human/human_04.mpeg` | HUMAN | HUMAN (1.5%) | HUMAN (1.5%, +0.00%) OK | HUMAN (2.7%) | 0 | 3.00s |
-| `train/human/human_05.mpeg` | HUMAN | HUMAN (2.8%) | HUMAN (2.8%, +0.01%) OK | HUMAN (5.1%) | 0 | 3.84s |
-| `train/human/human_06.mpeg` | HUMAN | HUMAN (1.8%) | HUMAN (1.8%, -0.01%) OK | HUMAN (3.1%) | 0 | 3.00s |
-| `train/human/human_12.mpeg` | HUMAN | HUMAN (32.2%) | HUMAN (32.2%, +0.01%) OK | AI (39.2%) | 2 | 3.89s |
-| `train/human/human_13.mpeg` | HUMAN | HUMAN (9.0%) | HUMAN (8.8%, -0.15%) OK | HUMAN (11.6%) | 0 | 3.40s |
-| `train/human/human_14.mpeg` | HUMAN | AI (46.1%) | AI (46.1%, +0.02%) **MISS** | AI (56.6%) | 2 | 3.57s |
-| `val/ai/ai_09.mp3` | AI | AI (55.2%) | AI (55.9%, +0.68%) OK | AI (33.2%) | 0 | 3.00s |
-| `val/ai/ai_10.mpeg` | AI | AI (32.6%) | AI (32.5%, -0.09%) OK | HUMAN (24.8%) | 0 | 3.27s |
-| `val/ai/ai_15.mpeg` | AI | AI (63.9%) | AI (83.1%, +19.21%) OK | AI (89.1%) | 0 | 3.62s |
-| `val/human/human_08.mpeg` | HUMAN | HUMAN (3.5%) | HUMAN (3.5%, +0.00%) OK | HUMAN (3.6%) | 0 | 3.81s |
-| `val/human/human_10.mpeg` | HUMAN | HUMAN (26.2%) | HUMAN (26.2%, +0.01%) OK | AI (71.3%) | 0 | 3.92s |
-| `val/human/human_11.mpeg` | HUMAN | AI (82.2%) | AI (82.2%, +0.00%) **MISS** | AI (64.1%) | 1 | 3.99s |
+**Fix:** State transitions now run strictly once per new window in `_advance_live_state()`, tracking consecutive windows where the **smoothed** `agg` disagrees with `_locked_label` (flipping after `confirm_flip_windows` sustained windows or 2 windows past the hysteresis bound), and `finalize()` unconditionally emits the converged smoothed verdict (`agg >= threshold ? AI_GENERATED : HUMAN`). On the exact `ai_07.mpeg` trace at `32.5%`, BEFORE emitted `AI_GENERATED` at `25.10%`; AFTER holds on W4–W5, converges cleanly to `HUMAN` at W6 (`29.72%`), and finalizes `HUMAN` at `25.10%`.
 
 ---
 
-## 5. Held-Out `data/test` Evaluation (Evaluated EXACTLY ONCE — Untouched During Calibration)
+## 3. Threshold Recalibration Comparison (Selected Strictly on VALIDATION Split)
 
-> **Statistical Caveat:** `data/test` contains only **6 files (3 AI + 3 Human)**, so each single file equals `16.7%` accuracy (`33.3%` per-class recall). These numbers verify functional pipeline behavior but are **statistically weak**; production confidence requires ≥200–500 speakers per class from public corpora (`ASVspoof 2019/2021`, `WaveFake`, `In-the-Wild`, `Common Voice` / `LibriSpeech`).
+All three strategies were fitted on `train` (with equal total weight for ITW and Own-Mic where combined) and compared strictly on the untouched **`val` split** (`ITW val`: 40 clips + `own val`: 6 clips, weighted equally per dataset):
 
-| Condition | Accuracy | Balanced Acc | AI Recall | Human Recall | Precision | F1 | ROC-AUC | EER | Confusion `[TN,FP; FN,TP]` |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---|
-| `upload_clean` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.8889 | 0.3333 | `[[2, 1], [1, 2]]` |
-| `live_clean` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.8889 | 0.3333 | `[[2, 1], [1, 2]]` |
-| `live_mic_sim` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.6667 | 0.3333 | `[[2, 1], [1, 2]]` |
-| `live_speaker_replay` | 50.0% | 50.0% | 33.3% | 66.7% | 0.500 | 0.400 | 0.4444 | 0.6667 | `[[2, 1], [2, 1]]` |
-| `fmt_wav` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.8889 | 0.3333 | `[[2, 1], [1, 2]]` |
-| `fmt_mp3_128k` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.7778 | 0.1667 | `[[2, 1], [1, 2]]` |
-| `fmt_mp3_64k` | 83.3% | 83.3% | 100.0% | 66.7% | 0.750 | 0.857 | 0.7778 | 0.1667 | `[[2, 1], [0, 3]]` |
+| Strategy | Fitted Threshold(s) (`train`) | Val Weighted Bal Acc (Clean+Mic) | Val Weighted Bal Acc (Upload) | Val Weighted EER (Live) | ITW Val Bal Acc (Clean / Mic) | Own Val Bal Acc (Clean / Mic) |
+|---|---|---:|---:|---:|---|---|
+| `Option A: One Global Threshold (ITW + Own Equal Weight)` **(SELECTED)** | global `36.0%` | 75.0% | 83.3% | 0.2917 | 100.0% / 100.0% | 66.7% / 33.3% |
+| `Option B: Separate Upload vs Live Thresholds (ITW + Own Equal Weight)` | upload `35.5%`, live `42.7%` | 75.0% | 83.3% | 0.2917 | 100.0% / 100.0% | 66.7% / 33.3% |
+| `Option C: Own-Mic Only Threshold` | global `35.2%` | 75.0% | 83.3% | 0.2917 | 100.0% / 100.0% | 66.7% / 33.3% |
 
-### Per-File Held-Out `data/test` Results
+### Final Locked Calibration (`config/calibration.json`, refitted on `train + val` using selected strategy)
 
-| File | True | Upload Clean | Live Clean (Δ) | Live Sim-Mic | Speaker Replay (12 dB) | Flips | Avg Win Latency |
-|---|---|---:|---:|---:|---:|---:|---:|
-| `test/ai/ai_07.mpeg` | AI | 25.1% | 25.1% (+0.01%) **MISS** | 23.0% | 18.4% | 0 | 235.3 ms |
-| `test/ai/ai_08.wav` | AI | 98.9% | 98.9% (+0.01%) OK | 99.2% | 50.3% | 0 | 209.9 ms |
-| `test/ai/ai_14.mpeg` | AI | 81.9% | 81.8% (-0.02%) OK | 75.3% | 0.0% | 0 | 213.9 ms |
-| `test/human/human_07.mpeg` | HUMAN | 21.3% | 21.2% (-0.08%) OK | 16.4% | 8.7% | 0 | 287.7 ms |
-| `test/human/human_09.mpeg` | HUMAN | 74.2% | 74.2% (+0.01%) **MISS** | 77.9% | 22.6% | 0 | 213.0 ms |
-| `test/human/human_15.mpeg` | HUMAN | 14.7% | 14.7% (+0.00%) OK | 24.1% | 50.2% | 1 | 220.8 ms |
+- **Previous v1 Config Backed Up To:** `SecureVoiceBank-Backend/config/calibration_v1_backup.json` (`threshold = 32.5%`)
+- **Selected Strategy:** `a_global` — `ITW+own train+val equal-weighted global threshold (Option A selected on val; train+val weighted BA=92.5%)`
+- **Locked Threshold:** `32.5%` (`upload_threshold=None`, `live_threshold=None`)
+- **Uncertain Band:** `[29.0%, 36.0%]` (resolves after `5.0 s` / `3` windows)
+- **Hysteresis Margin:** `±6.0%` (`confirm_flip_windows=3`)
+- **Raw Per-File Scores Exported To:** `SecureVoiceBank-Backend/config/per_file_scores.csv` and `per_file_scores.json`
 
 ---
 
-## 6. Known Limitations & Honest Investigation of Misclassified Samples
+## 4. Final Held-Out Test Evaluation (Evaluated ONCE — Never Tuned After)
 
-- **End-to-End Decision Engine vs. Raw Threshold on Held-Out `data/test`:**
-  - Under the raw scalar threshold `ai_prob >= 32.5%`, `data/test` scored `4/6` (`66.7%`, ROC-AUC `0.8889`), while the actual end-to-end `TemporalDecisionEngine` (with hysteresis) emitted `5/6` (`83.3%`: `3/3` AI recall including `test/ai/ai_07.mpeg` locked from Window 1 `78.6%`, `2/3` Human recall) with **max Upload-vs-Live parity delta `0.08%`** across all 6 unseen files.
-- **Acoustic Investigation of Misclassified Human Recordings (`train/human/human_14.mpeg`, `val/human/human_11.mpeg`, `test/human/human_09.mpeg`):**
-  - Clean human recordings in `data/` have `65%–95%` of their spectral energy in `0–1 kHz` (`human_01/02/05/07/08`). By contrast, all three misclassified humans show severe low-frequency roll-off and high-band emphasis: `test/human/human_09.mpeg` (`0–1 kHz = 8%`, `1–4 kHz = 76%`, `4–8 kHz = 16%`, DF-Arena `74.2%`), `train/human/human_14.mpeg` (`0–1 kHz = 13%`, `4–8 kHz = 41%`, DF-Arena `46.1%`), and `val/human/human_11.mpeg` (`0–1 kHz = 25%`, `1–4 kHz = 72%`, DF-Arena `82.2%`). With DF-Arena 1B weights frozen, severe phone/speaker-colored human audio overlaps with neural TTS scores.
-- **Replay Attacks (Speaker Playback into Mic):** Room reverberation and small laptop/phone speaker bandpass coloration attenuate high-frequency vocoder cues and can reduce VAD recall (e.g., `test/ai/ai_14.mpeg` dropped to `0.36 s` voiced -> `LISTENING` under synthetic double speaker-bandpass + `12 dB` noise) and classification accuracy (`50.0%` raw threshold on `live_speaker_replay`).
-- **Short Utterances (< 3 s):** By design, the live pipeline displays `Listening...` until `3.0 s` of voiced speech accumulate rather than guessing prematurely.
-- **Small Sample Size (`15 AI + 15 Human`):** Calibration on 24 files and testing on 6 files is statistically weak (`±16.7%` per test file) and cannot guarantee generalization across unseen TTS/voice-cloning engines, languages, or microphones without expanding the dataset to public benchmarks (`ASVspoof 2019/2021`, `WaveFake`, `In-the-Wild`, `LibriSpeech`/`Common Voice`).
+> **Important Methodological Disclaimers:**
+> 1. **Public Benchmark Exposure Risk (ITW):** Frozen DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`) was pre-trained on large public anti-spoofing corpora and may already have seen public benchmarks such as *In-the-Wild* (ITW). Therefore, ITW test metrics can be optimistic relative to unseen real-world speakers and modern TTS engines.
+> 2. **Small Own-Mic Sample Size:** `own/test` has only **6 recordings (3 human + 3 AI)**, so each single clip equals `16.7%` accuracy (`33.3%` per-class recall). Own-mic test metrics are **statistically weak**.
+
+### 4.1 ITW Held-Out Test (`E:\SecureVoiceBank-data\itw_sample\test` — 40 clips: 20 Human + 20 AI)
+
+| Condition | Acc | Bal Acc | AI Rec | Human Rec | Prec | F1 | ROC-AUC | EER | Unc >5s | 1st Verdict (Med / Max) | Confusion `[TN,FP; FN,TP]` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `upload_clean` | 100.0% | 100.0% | 100.0% | 100.0% | 1.000 | 1.000 | 1.0 | 0.0 | 0.0% | 4.04s / 4.04s | `[[20, 0], [0, 20]]` |
+| `clean` | 100.0% | 100.0% | 100.0% | 100.0% | 1.000 | 1.000 | 1.0 | 0.0 | 0.0% | 4.04s / 4.04s | `[[20, 0], [0, 20]]` |
+| `sim_mic` | 100.0% | 100.0% | 100.0% | 100.0% | 1.000 | 1.000 | 1.0 | 0.0 | 0.0% | 4.04s / 4.04s | `[[20, 0], [0, 20]]` |
+| `speaker_replay` | 87.5% | 87.5% | 75.0% | 100.0% | 1.000 | 0.857 | 0.97 | 0.1 | 0.0% | 4.04s / 5.04s | `[[20, 0], [5, 15]]` |
+
+#### Misclassified Files in `itw/test` (All Conditions)
+
+| Condition | File | True | Pred | Smoothed Score | Raw Mean | Voiced s | Acoustic / Pipeline Reason |
+|---|---|---|---|---:|---:|---:|---|
+| `speaker_replay` | `test/ai/ai_0006.wav` | AI | HUMAN | 26.4% | 28.3% | 7.30s | band-limited high-freq roll-off (4-8kHz=0.2%) masking vocoder cues; high window variance (5%..83%); speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/ai/ai_0013.wav` | AI | HUMAN | 28.0% | 30.8% | 9.67s | band-limited high-freq roll-off (4-8kHz=0.6%) masking vocoder cues; high window variance (6%..70%); speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/ai/ai_0014.wav` | AI | HUMAN | 17.0% | 18.0% | 6.04s | band-limited high-freq roll-off (4-8kHz=0.7%) masking vocoder cues; speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/ai/ai_0016.wav` | AI | HUMAN | 14.6% | 14.2% | 4.90s | band-limited high-freq roll-off (4-8kHz=0.7%) masking vocoder cues; speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/ai/ai_0019.wav` | AI | HUMAN | 11.0% | 10.8% | 7.93s | band-limited high-freq roll-off (4-8kHz=0.3%) masking vocoder cues; speaker bandpass + room reverb attenuation |
+
+### 4.2 Own-Mic Held-Out Test (`SecureVoiceBank-Backend\data\test` — 6 clips: 3 Human + 3 AI)
+
+| Condition | Acc | Bal Acc | AI Rec | Human Rec | Prec | F1 | ROC-AUC | EER | Unc >5s | 1st Verdict (Med / Max) | Confusion `[TN,FP; FN,TP]` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| `upload_clean` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.8889 | 0.3333 | 0.0% | 4.04s / 4.04s | `[[2, 1], [1, 2]]` |
+| `clean` | 66.7% | 66.7% | 66.7% | 66.7% | 0.667 | 0.667 | 0.8889 | 0.3333 | 0.0% | 4.04s / 4.04s | `[[2, 1], [1, 2]]` |
+| `sim_mic` | 83.3% | 83.3% | 100.0% | 66.7% | 0.750 | 0.857 | 0.8889 | 0.3333 | 0.0% | 4.04s / 4.04s | `[[2, 1], [0, 3]]` |
+| `speaker_replay` (5/6 scored) | 40.0% | 41.7% | 50.0% | 33.3% | 0.333 | 0.400 | 0.6667 | 0.5833 | 0.0% | 4.04s / 5.04s | `[[1, 2], [1, 1]]` |
+
+#### Before (v1 `32.5%` + old decision bug) vs. After (v2 recalibrated + fixed `decision.py`) on Own-Mic Test
+
+| Condition | v1 Bal Acc (raw `32.5%`) | v2 Bal Acc | v1 Upload-vs-Live Max Δ | v2 Upload-vs-Live Max Δ |
+|---|---:|---:|---:|---:|
+| `upload_clean` | 66.7% | 66.7% | — | — |
+| `clean` | 66.7% | 66.7% | 0.08% | 0.08% |
+| `sim_mic` | 83.3% | 83.3% | — | — |
+| `speaker_replay` | 41.7% | 41.7% | — | — |
+
+#### Misclassified Files in `own/test` (All Conditions)
+
+| Condition | File | True | Pred | Smoothed Score | Raw Mean | Voiced s | Acoustic / Pipeline Reason |
+|---|---|---|---|---:|---:|---:|---|
+| `upload_clean` | `test/human/human_09.mpeg` | HUMAN | AI_GENERATED | 74.2% | 66.6% | 9.61s | low-frequency roll-off (0-1kHz=8%, 1-4kHz=76%, 4-8kHz=16%); high window variance (16%..98%) |
+| `upload_clean` | `test/ai/ai_07.mpeg` | AI | HUMAN | 25.1% | 28.4% | 10.04s | low-frequency roll-off (0-1kHz=18%, 1-4kHz=70%, 4-8kHz=11%); high window variance (11%..79%) |
+| `clean` | `test/human/human_09.mpeg` | HUMAN | AI_GENERATED | 74.2% | 66.6% | 9.61s | low-frequency roll-off (0-1kHz=8%, 1-4kHz=76%, 4-8kHz=16%); high window variance (16%..98%) |
+| `clean` | `test/ai/ai_07.mpeg` | AI | HUMAN | 25.1% | 28.4% | 10.04s | low-frequency roll-off (0-1kHz=18%, 1-4kHz=70%, 4-8kHz=11%); high window variance (11%..79%) |
+| `sim_mic` | `test/human/human_09.mpeg` | HUMAN | AI_GENERATED | 63.7% | 59.6% | 9.04s | low-frequency roll-off (0-1kHz=8%, 1-4kHz=76%, 4-8kHz=16%); high window variance (26%..89%); room reverb + ambient noise shift |
+| `speaker_replay` | `test/human/human_09.mpeg` | HUMAN | AI_GENERATED | 47.3% | 51.1% | 9.58s | low-frequency roll-off (0-1kHz=8%, 1-4kHz=76%, 4-8kHz=16%); high window variance (30%..94%); speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/human/human_15.mpeg` | HUMAN | AI_GENERATED | 43.0% | 46.4% | 12.82s | low-frequency roll-off (0-1kHz=10%, 1-4kHz=88%, 4-8kHz=2%); high window variance (15%..83%); speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/ai/ai_07.mpeg` | AI | HUMAN | 12.8% | 16.1% | 9.04s | low-frequency roll-off (0-1kHz=18%, 1-4kHz=70%, 4-8kHz=11%); speaker bandpass + room reverb attenuation |
+| `speaker_replay` | `test/ai/ai_14.mpeg` | AI | LISTENING | 0.0% | 0.0% | 0.00s | insufficient voiced speech after VAD (0.00s < 2.0s); low-frequency roll-off (0-1kHz=7%, 1-4kHz=78%, 4-8kHz=15%); speaker bandpass + room reverb attenuation |
+
+---
+
+## 5. Honest Limitations
+
+- **Frozen Single Model (`DF-Arena 1B`):** Model weights were intentionally kept untouched. Misclassifications on clean audio stem from acoustic overlap under the frozen backbone (e.g., severe low-frequency roll-off in human recordings like `test/human/human_09.mpeg` where `0–1 kHz` energy is only `8%`, or low-artifact AI clips like `test/ai/ai_07.mpeg` scoring `25.1%`).
+- **Public Benchmark Optimism (ITW):** DF-Arena 1B may have been exposed to public corpora related to *In-the-Wild* during pretraining; strong ITW accuracy does not guarantee identical performance on brand-new neural TTS/voice-cloning models or unseen recording setups.
+- **Own-Mic Test Size (`n = 6`):** Only 3 human and 3 AI recordings exist in `own/test`, giving `±16.7%` granularity per clip.
+- **Speaker-Playback Replay Attacks:** Replaying audio through a phone/laptop speaker into a microphone introduces room reverberation and bandpass coloration (`250–5800 Hz`) that attenuate high-frequency vocoder fingerprints and can suppress Silero VAD on quieter clips.
+- **Short Utterances (`< 3 s`):** Live detection stays in `Listening...` until `3.0 s` of voiced speech accumulate rather than emitting noisy single-chunk guesses.

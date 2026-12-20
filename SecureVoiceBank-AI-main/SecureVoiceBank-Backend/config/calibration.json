@@ -1,8 +1,10 @@
 {
   "threshold": 0.325,
+  "upload_threshold": null,
+  "live_threshold": null,
   "uncertain_low": 0.29,
   "uncertain_high": 0.36,
-  "hysteresis_margin": 0.08,
+  "hysteresis_margin": 0.06,
   "ema_alpha": 0.25,
   "median_window": 11,
   "min_voiced_seconds": 3.0,
@@ -12,5 +14,5 @@
   "hop_seconds": 1.0,
   "min_window_seconds": 2.0,
   "confirm_flip_windows": 3,
-  "calibration_source": "train+val (clean + 48kHz sim-mic + cross-format WAV/MP3-128k/MP3-64k)"
+  "calibration_source": "ITW+own train+val equal-weighted global threshold (Option A selected on val; train+val weighted BA=92.5%)"
 }

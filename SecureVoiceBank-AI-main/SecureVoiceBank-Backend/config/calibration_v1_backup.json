@@ -1,0 +1,16 @@
+{
+  "threshold": 0.325,
+  "uncertain_low": 0.29,
+  "uncertain_high": 0.36,
+  "hysteresis_margin": 0.08,
+  "ema_alpha": 0.25,
+  "median_window": 11,
+  "min_voiced_seconds": 3.0,
+  "resolve_uncertain_voiced_seconds": 5.0,
+  "resolve_uncertain_min_windows": 3,
+  "window_seconds": 4.0375,
+  "hop_seconds": 1.0,
+  "min_window_seconds": 2.0,
+  "confirm_flip_windows": 3,
+  "calibration_source": "train+val (clean + 48kHz sim-mic + cross-format WAV/MP3-128k/MP3-64k)"
+}
