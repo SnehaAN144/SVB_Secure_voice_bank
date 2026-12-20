@@ -370,7 +370,8 @@ class VoiceDetector:
 
         audio = speech_audio.astype(np.float32, copy=False)
         voiced_seconds = float(audio.size) / float(SAMPLE_RATE)
-        cfg = config or self.calibration
+        base_cfg = config or self.calibration
+        cfg = base_cfg.for_mode("upload" if mode in {"upload", "calibrate_upload"} else "live")
 
         if audio.size < MIN_WINDOW_SAMPLES:
             raise ValueError(

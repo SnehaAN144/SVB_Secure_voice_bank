@@ -37,6 +37,8 @@ VERDICT_MAP = {
 @dataclass(frozen=True)
 class CalibrationConfig:
     threshold: float = 0.44
+    upload_threshold: Optional[float] = None
+    live_threshold: Optional[float] = None
     uncertain_low: float = 0.405
     uncertain_high: float = 0.475
     hysteresis_margin: float = 0.08
@@ -50,6 +52,36 @@ class CalibrationConfig:
     min_window_seconds: float = 2.0
     confirm_flip_windows: int = 3
     calibration_source: str = "default"
+
+    def for_mode(self, mode: str = "live") -> "CalibrationConfig":
+        """Return a mode-specific config when separate upload/live thresholds are configured."""
+        m = (mode or "live").lower().strip()
+        target_t = self.threshold
+        if m == "upload" and self.upload_threshold is not None:
+            target_t = float(self.upload_threshold)
+        elif m == "live" and self.live_threshold is not None:
+            target_t = float(self.live_threshold)
+        if abs(target_t - self.threshold) < 1e-9:
+            return self
+        half_band = max(0.01, 0.5 * (self.uncertain_high - self.uncertain_low))
+        return CalibrationConfig(
+            threshold=target_t,
+            upload_threshold=self.upload_threshold,
+            live_threshold=self.live_threshold,
+            uncertain_low=round(max(0.0, target_t - half_band), 4),
+            uncertain_high=round(min(1.0, target_t + half_band), 4),
+            hysteresis_margin=self.hysteresis_margin,
+            ema_alpha=self.ema_alpha,
+            median_window=self.median_window,
+            min_voiced_seconds=self.min_voiced_seconds,
+            resolve_uncertain_voiced_seconds=self.resolve_uncertain_voiced_seconds,
+            resolve_uncertain_min_windows=self.resolve_uncertain_min_windows,
+            window_seconds=self.window_seconds,
+            hop_seconds=self.hop_seconds,
+            min_window_seconds=self.min_window_seconds,
+            confirm_flip_windows=self.confirm_flip_windows,
+            calibration_source=self.calibration_source,
+        )
 
     @classmethod
     def load(cls, path: Optional[str | Path] = None) -> "CalibrationConfig":
@@ -134,12 +166,13 @@ class TemporalDecisionEngine:
         self._ema: Optional[float] = None
         self._locked_label: Optional[str] = None
         self._opposite_streak: int = 0
+        self._last_reason: str = ""
         self._voiced_seconds: float = 0.0
 
     def update_voiced_only(self, voiced_seconds: float) -> DecisionSnapshot:
-        """Update accumulated voiced duration without a new window score."""
+        """Update accumulated voiced duration without mutating hysteresis streak."""
         self._voiced_seconds = max(self._voiced_seconds, float(voiced_seconds))
-        return self.current_snapshot()
+        return self.current_snapshot(force_resolve=False)
 
     def update(self, window_ai_prob: float, voiced_seconds: float) -> DecisionSnapshot:
         """Ingest one new window AI probability in [0, 1] and updated voiced duration."""
@@ -154,10 +187,11 @@ class TemporalDecisionEngine:
             alpha = float(self.config.ema_alpha)
             self._ema = alpha * p + (1.0 - alpha) * self._ema
 
+        self._advance_live_state()
         return self.current_snapshot(force_resolve=False)
 
     def finalize(self) -> DecisionSnapshot:
-        """Produce final converged decision (used by Upload and on Live Stop)."""
+        """Produce final converged decision following the smoothed score (Upload & Live Stop)."""
         return self.current_snapshot(force_resolve=True)
 
     def _compute_aggregate(self) -> tuple[float, float, float]:
@@ -166,9 +200,88 @@ class TemporalDecisionEngine:
         ema = float(self._ema if self._ema is not None else self._scores[-1])
         med = float(np.median(list(self._recent)))
         # Combine EMA + rolling median for fast convergence + single-window outlier immunity.
-        # For upload / finalized sessions with >=2 windows, blend full-session median and EMA cleanly.
         agg = 0.5 * ema + 0.5 * med
         return ema, med, float(np.clip(agg, 0.0, 1.0))
+
+    def _advance_live_state(self) -> None:
+        """Update hysteresis state ONCE per newly scored window.
+
+        Design invariants:
+        - Hysteresis prevents single-window flickering near the threshold during live streaming.
+        - Window 1 can NEVER permanently override later smoothed evidence: once the smoothed
+          (aggregated) score remains on the opposite side of ``threshold`` for
+          ``confirm_flip_windows`` consecutive windows (or crosses the hysteresis bound for
+          >=2 consecutive windows), the live label transitions to match the smoothed score.
+        """
+        cfg = self.config
+        n_win = len(self._scores)
+        voiced = self._voiced_seconds
+        if n_win == 0 or voiced < cfg.min_voiced_seconds:
+            return
+
+        _, _, agg = self._compute_aggregate()
+        desired = LABEL_AI if agg >= cfg.threshold else LABEL_HUMAN
+
+        can_be_uncertain = (
+            voiced < cfg.resolve_uncertain_voiced_seconds
+            and n_win < cfg.resolve_uncertain_min_windows
+        )
+
+        if self._locked_label is None:
+            if can_be_uncertain and (cfg.uncertain_low <= agg <= cfg.uncertain_high):
+                self._last_reason = (
+                    f"Score {agg*100:.1f}% is inside narrow uncertain band "
+                    f"[{cfg.uncertain_low*100:.1f}%, {cfg.uncertain_high*100:.1f}%]; gathering more speech."
+                )
+                return
+            self._locked_label = desired
+            self._opposite_streak = 0
+            cmp_op = ">=" if desired == LABEL_AI else "<"
+            self._last_reason = (
+                f"Smoothed AI probability {agg*100:.1f}% {cmp_op} calibrated threshold {cfg.threshold*100:.1f}%."
+            )
+            return
+
+        if desired == self._locked_label:
+            self._opposite_streak = 0
+            self._last_reason = (
+                f"Sustained {self._locked_label} (smoothed {agg*100:.1f}%, threshold {cfg.threshold*100:.1f}%)."
+            )
+            return
+
+        # Smoothed aggregate is on the opposite side of threshold from current locked label.
+        self._opposite_streak += 1
+        if self._locked_label == LABEL_AI:
+            flip_bound = max(0.0, cfg.threshold - cfg.hysteresis_margin)
+            crossed_hysteresis = agg <= flip_bound
+        else:
+            flip_bound = min(1.0, cfg.threshold + cfg.hysteresis_margin)
+            crossed_hysteresis = agg >= flip_bound
+
+        confirm_fast = min(2, max(1, int(cfg.confirm_flip_windows)))
+        confirm_sustained = max(1, int(cfg.confirm_flip_windows))
+
+        if (crossed_hysteresis and self._opposite_streak >= confirm_fast) or (
+            self._opposite_streak >= confirm_sustained
+        ):
+            self._locked_label = desired
+            self._opposite_streak = 0
+            if crossed_hysteresis:
+                bound_name = "hysteresis floor" if desired == LABEL_HUMAN else "hysteresis ceiling"
+                self._last_reason = (
+                    f"Converged to {desired}: smoothed AI {agg*100:.1f}% crossed "
+                    f"{bound_name} {flip_bound*100:.1f}%."
+                )
+            else:
+                self._last_reason = (
+                    f"Converged to {desired}: smoothed AI {agg*100:.1f}% remained on the "
+                    f"{desired} side of threshold {cfg.threshold*100:.1f}% for {confirm_sustained} windows."
+                )
+        else:
+            self._last_reason = (
+                f"Holding {self._locked_label} pending confirmation "
+                f"({self._opposite_streak}/{confirm_sustained} windows, smoothed {agg*100:.1f}%)."
+            )
 
     def current_snapshot(self, *, force_resolve: bool = False) -> DecisionSnapshot:
         cfg = self.config
@@ -204,79 +317,43 @@ class TemporalDecisionEngine:
         last_p = self._scores[-1]
         peak_p = float(max(self._scores))
 
-        # Narrow uncertainty band: only active before enough speech has accumulated
-        can_be_uncertain = (
-            not force_resolve
-            and voiced < cfg.resolve_uncertain_voiced_seconds
-            and n_win < cfg.resolve_uncertain_min_windows
-        )
-
-        # Hysteresis + multi-window flip confirmation
-        if self._locked_label is None:
-            if can_be_uncertain and (cfg.uncertain_low <= agg <= cfg.uncertain_high):
-                label = LABEL_UNCERTAIN
-                reason = (
-                    f"Score {agg*100:.1f}% is inside narrow uncertain band "
-                    f"[{cfg.uncertain_low*100:.1f}%, {cfg.uncertain_high*100:.1f}%]; gathering more speech."
-                )
-            elif agg >= cfg.threshold:
-                label = LABEL_AI
-                self._locked_label = LABEL_AI
-                self._opposite_streak = 0
-                reason = f"Smoothed AI probability {agg*100:.1f}% >= calibrated threshold {cfg.threshold*100:.1f}%."
-            else:
-                label = LABEL_HUMAN
-                self._locked_label = LABEL_HUMAN
-                self._opposite_streak = 0
-                reason = f"Smoothed AI probability {agg*100:.1f}% < calibrated threshold {cfg.threshold*100:.1f}%."
-        else:
-            # Already locked to HUMAN or AI_GENERATED -> require crossing hysteresis band AND consecutive confirmation
-            if self._locked_label == LABEL_AI:
-                flip_bound = max(0.0, cfg.threshold - cfg.hysteresis_margin)
-                if last_p < cfg.threshold:
-                    self._opposite_streak += 1
-                else:
-                    self._opposite_streak = 0
-
-                if agg <= flip_bound and (
-                    self._opposite_streak >= cfg.confirm_flip_windows or force_resolve
-                ):
-                    self._locked_label = LABEL_HUMAN
-                    self._opposite_streak = 0
-                    label = LABEL_HUMAN
-                    reason = (
-                        f"Converged to HUMAN: smoothed AI {agg*100:.1f}% fell below "
-                        f"hysteresis floor {flip_bound*100:.1f}%."
-                    )
-                else:
-                    label = LABEL_AI
-                    reason = f"Sustained AI_GENERATED (smoothed {agg*100:.1f}%, threshold {cfg.threshold*100:.1f}%)."
-            else:
-                flip_bound = min(1.0, cfg.threshold + cfg.hysteresis_margin)
-                if last_p >= cfg.threshold:
-                    self._opposite_streak += 1
-                else:
-                    self._opposite_streak = 0
-
-                if agg >= flip_bound and (
-                    self._opposite_streak >= cfg.confirm_flip_windows or force_resolve
-                ):
-                    self._locked_label = LABEL_AI
-                    self._opposite_streak = 0
-                    label = LABEL_AI
-                    reason = (
-                        f"Converged to AI_GENERATED: smoothed AI {agg*100:.1f}% exceeded "
-                        f"hysteresis ceiling {flip_bound*100:.1f}%."
-                    )
-                else:
-                    label = LABEL_HUMAN
-                    reason = f"Sustained HUMAN (smoothed {agg*100:.1f}%, threshold {cfg.threshold*100:.1f}%)."
-
-        # On finalize(), guarantee UNCERTAIN resolves decisively if enough windows/speech exist
-        if force_resolve and label == LABEL_UNCERTAIN:
+        if force_resolve:
+            # Final converged verdict ALWAYS follows the smoothed (aggregated) score.
+            # Early windows must never override converged evidence on finalize().
             label = LABEL_AI if agg >= cfg.threshold else LABEL_HUMAN
             self._locked_label = label
-            reason = f"Final converged verdict at threshold {cfg.threshold*100:.1f}% (smoothed {agg*100:.1f}%)."
+            self._opposite_streak = 0
+            cmp_op = ">=" if label == LABEL_AI else "<"
+            reason = (
+                f"Final converged verdict {label}: smoothed AI {agg*100:.1f}% {cmp_op} "
+                f"calibrated threshold {cfg.threshold*100:.1f}%."
+            )
+        else:
+            if self._locked_label is None:
+                can_be_uncertain = (
+                    voiced < cfg.resolve_uncertain_voiced_seconds
+                    and n_win < cfg.resolve_uncertain_min_windows
+                )
+                if can_be_uncertain and (cfg.uncertain_low <= agg <= cfg.uncertain_high):
+                    label = LABEL_UNCERTAIN
+                    reason = self._last_reason or (
+                        f"Score {agg*100:.1f}% is inside narrow uncertain band "
+                        f"[{cfg.uncertain_low*100:.1f}%, {cfg.uncertain_high*100:.1f}%]; gathering more speech."
+                    )
+                else:
+                    label = LABEL_AI if agg >= cfg.threshold else LABEL_HUMAN
+                    self._locked_label = label
+                    self._opposite_streak = 0
+                    cmp_op = ">=" if label == LABEL_AI else "<"
+                    reason = (
+                        f"Smoothed AI probability {agg*100:.1f}% {cmp_op} "
+                        f"calibrated threshold {cfg.threshold*100:.1f}%."
+                    )
+            else:
+                label = self._locked_label
+                reason = self._last_reason or (
+                    f"Sustained {label} (smoothed {agg*100:.1f}%, threshold {cfg.threshold*100:.1f}%)."
+                )
 
         if label == LABEL_AI:
             confidence = agg

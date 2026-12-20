@@ -178,7 +178,7 @@ class LiveDetectionSession:
         self.input_sample_rate = int(sample_rate)
         self.channels = max(1, int(channels))
         self.pcm_format = pcm_format
-        self.config = config or detector.calibration
+        self.config = (config or detector.calibration).for_mode("live")
         self.debug_save_audio = bool(debug_save_audio)
         self.max_buffer_seconds = float(max_buffer_seconds)
 
@@ -415,15 +415,28 @@ class LiveDetectionSession:
                             self._last_scored_window_end = voiced_end_abs
                             self._next_window_start = voiced_end_abs
 
-                # Case 2: Early preview once >= 3.0 s voiced speech has arrived (or >= 2.0 s on force_flush)
+                # Case 2: Early preview once >= 3.0 s voiced speech has arrived (or >= 2.0 s on force_flush),
+                # and on force_flush upgrade a partial preview if more voiced speech arrived before Stop.
                 elif (
-                    not self._has_early_preview_only
-                    and self._window_counter == 0
-                    and (
-                        voiced.size >= min_voiced_samples
-                        or (force_flush and voiced.size >= MIN_WINDOW_SAMPLES)
+                    (
+                        not self._has_early_preview_only
+                        and self._window_counter == 0
+                        and (
+                            voiced.size >= min_voiced_samples
+                            or (force_flush and voiced.size >= MIN_WINDOW_SAMPLES)
+                        )
+                    )
+                    or (
+                        force_flush
+                        and self._has_early_preview_only
+                        and voiced.size >= MIN_WINDOW_SAMPLES
+                        and voiced_end_abs > self._last_scored_window_end + 800
                     )
                 ):
+                    if self._has_early_preview_only:
+                        self.engine.reset()
+                        self._window_history = []
+                        self._window_counter = 0
                     padded_win = tile_pad_audio(voiced, WINDOW_SAMPLES)
                     w_entry = self._score_and_record(
                         padded_win,

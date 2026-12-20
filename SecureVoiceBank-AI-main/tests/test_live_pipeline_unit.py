@@ -290,6 +290,55 @@ class TestRingBufferAndDecisionEngine(unittest.TestCase):
             s_last = eng.update(0.05, voiced_seconds=7.5 + step)
         self.assertEqual(s_last.label, LABEL_HUMAN)
 
+    def test_first_window_never_overrides_converged_smoothed_score(self):
+        """Regression test for the ai_07.mpeg bug: window 1 (78.6%) must NOT keep
+        the final verdict stuck at AI_GENERATED when later evidence converges to 25.1% (< 32.5%).
+        """
+        cfg = CalibrationConfig(
+            threshold=0.325,
+            uncertain_low=0.29,
+            uncertain_high=0.36,
+            hysteresis_margin=0.08,
+            ema_alpha=0.25,
+            median_window=11,
+            min_voiced_seconds=3.0,
+            confirm_flip_windows=3,
+        )
+        eng = TemporalDecisionEngine(cfg)
+        trace = [
+            (4.04, 0.7864),
+            (5.04, 0.1460),
+            (6.04, 0.2596),
+            (7.04, 0.1139),
+            (8.04, 0.1939),
+            (9.04, 0.3593),
+            (10.04, 0.1289),
+        ]
+        snaps = [eng.update(p, voiced_seconds=t) for t, p in trace]
+        # W1 locks AI, W4-W5 hold pending 3-window confirmation, W6 converges to HUMAN
+        self.assertEqual(snaps[0].label, LABEL_AI)
+        self.assertEqual(snaps[3].label, LABEL_AI)
+        self.assertEqual(snaps[4].label, LABEL_AI)
+        self.assertEqual(snaps[5].label, LABEL_HUMAN)
+        self.assertEqual(snaps[6].label, LABEL_HUMAN)
+        self.assertAlmostEqual(snaps[6].ai_probability, 0.251, delta=0.002)
+
+        # Calling update_voiced_only must never mutate hysteresis state
+        snap_same = eng.update_voiced_only(10.5)
+        self.assertEqual(snap_same.label, LABEL_HUMAN)
+
+        # Finalize MUST always follow the smoothed score relative to threshold
+        fin = eng.finalize()
+        self.assertEqual(fin.label, LABEL_HUMAN)
+
+        # Also test finalize() directly when < confirm_flip_windows have passed after crossing
+        eng2 = TemporalDecisionEngine(cfg)
+        eng2.update(0.75, voiced_seconds=4.04)
+        eng2.update(0.10, voiced_seconds=5.04)
+        s_mid = eng2.update(0.10, voiced_seconds=6.04)
+        self.assertLess(s_mid.ai_probability, cfg.threshold)
+        self.assertEqual(eng2.finalize().label, LABEL_HUMAN)
+
 
 class TestTwelveMinuteStressStream(unittest.TestCase):
     def test_12_minute_stream_with_silence_noise_corrupt_chunks_and_device_switch(self):
