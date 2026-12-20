@@ -3,12 +3,12 @@
 Real-time synthetic/cloned voice detection and live VoIP social-engineering defense platform.
 
 ## Verified Features
-- **F1 — Audio File Upload Analysis (`POST /api/detect`)**: Supports WAV, MP3, M4A, FLAC, OGG, and AAC (up to 20 MB). Runs Silero VAD + DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`) in non-overlapping 4.04s windows, returning mean & peak AI probability, per-window timeline, and auto-saved browser History & Analytics.
-- **F2 — Live Microphone Analysis (`POST /api/live-detect`)**: Captures raw PCM audio via `AudioWorklet` in 4-second windows, filters silence via Silero VAD, runs DF-Arena 1B, and saves a single session-level History entry on stop.
+- **F1 — Audio File Upload Analysis (`POST /api/detect`)**: Supports WAV, MP3, MPEG, M4A, FLAC, OGG, AAC, and WebM (up to 20 MB) decoded in memory via unified PyAV/FFmpeg (`audio/loader.py`). Runs DC removal, single 16 kHz polyphase resample, Silero VAD, and frozen DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`) in overlapping `4.04 s` windows (`1.0 s` hop, no zero-padding) with calibrated EMA+median smoothing (`config/calibration.json`).
+- **F2 — Live Microphone Analysis (`WS /ws/live-detect`, fallback `POST /api/live-detect`)**: Captures raw multi-channel downmixed Float32 PCM via `AudioWorklet` (with `echoCancellation/noiseSuppression/autoGainControl: false`), streams losslessly over WebSocket into a bounded thread-safe ring buffer, runs the **exact same** preprocessing, Silero VAD, `4.04 s / 1.0 s` sliding windows, and calibrated hysteresis engine as uploads, displays `Listening...` until `3.0 s` of voiced speech accumulate, and saves a single converged session entry on stop.
 - **F3 — Browser WebRTC VoIP Monitoring + CallShield (`WS /ws/{room_id}`, `WS /ws/callshield`)**:
   - Two-way peer-to-peer WebRTC voice rooms with **Create Call**, **Copy Invite**, **Join Call**, and rejoin support.
   - Explicit **Privacy & Consent Notice** before any audio or transcript leaves the device.
-  - Both participants monitor incoming remote audio with DF-Arena 1B (~every 4s) and CallShield live transcription + scam-risk scoring.
+  - Both participants monitor incoming remote audio with DF-Arena 1B and CallShield live transcription + scam-risk scoring.
   - Dev-only diagnostics panel (`import.meta.env.DEV`) displaying ICE/signaling states, remote track count, AudioContext state/sample rate, worklet non-silent RMS, produced/sent/answered/skipped windows, STT engine/reconnects, and AI provider latency/errors.
 
 ## Verified Architecture & Ports
@@ -16,10 +16,44 @@ Real-time synthetic/cloned voice detection and live VoIP social-engineering defe
   - `GET /api/health`
   - `POST /api/detect`
   - `POST /api/live-detect`
+  - `WS /ws/live-detect` *(registered before `/ws/{room_id}`)*
   - `WS /ws/callshield` *(registered before `/ws/{room_id}`)*
   - `WS /ws/{room_id}`
-- **Frontend (React 19 + Vite):** `http://127.0.0.1:5173`
+- **Frontend (React 19 + Vite):** `http://localhost:5173` (or `http://localhost:5175` if `5173` is occupied)
   - Vite proxies `/api` → `http://127.0.0.1:8000` and `/ws` → `ws://127.0.0.1:8000` (configured in `SecureVoiceBank-Demo/vite.config.js`).
+
+## Live Detection Calibration, Evaluation & Tests (Windows PowerShell)
+Audit and evaluation reports are documented in `docs/live_audit.md`, `docs/live_eval.md`, and `CHANGELOG.md`.
+
+```powershell
+# Set local offline HuggingFace cache for frozen DF-Arena 1B weights
+$env:HF_HOME = 'E:\SecureVoiceBank-runtime\hf'
+$env:HF_HUB_OFFLINE = '1'
+$env:TRANSFORMERS_OFFLINE = '1'
+
+# 1. Calibrate thresholds on data/train + data/val (cross-format WAV/MP3 + simulated 48 kHz mic; saves config/calibration.json)
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/calibrate.py
+
+# 2. Evaluate held-out data/test ONCE using locked config/calibration.json (writes docs/live_eval.md)
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/calibrate.py --test-only
+
+# 3. Run unit tests + 12-minute continuous live-stream stress test
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u tests/test_live_pipeline_unit.py
+
+# 4. Run real-model Upload vs. Live WebSocket parity & reliability integration tests
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u tests/test_live_integration_parity.py
+
+# 5. Start backend and frontend locally on Windows
+Set-Location SecureVoiceBank-Backend
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m uvicorn main:app --host 127.0.0.1 --port 8000 --ws-max-size 1048576
+
+# In a second terminal:
+Set-Location SecureVoiceBank-Demo
+$env:PATH = 'E:\SecureVoiceBank-runtime\node-v22.22.0-win-x64;' + $env:PATH
+npm.cmd run dev -- --host 127.0.0.1 --port 5175
+```
+
+- **Opt-in Debug Audio Mode:** Set `$env:SVB_DEBUG_SAVE_AUDIO = 'true'` (default `false`) to save the exact conditioned 16 kHz audio passed to the model under `SecureVoiceBank-Backend/debug_audio/` (git-ignored). Raw user audio is never persisted on disk by default.
 
 ## Verified Environment (`miphi-AITPC-1`)
 - **OS:** Ubuntu 22.04 LTS (`Linux 6.8.0-138-generic x86_64`)
