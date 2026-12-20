@@ -1,8 +1,12 @@
-export const DEFAULT_AUDIO_CONSTRAINTS = {
-    channelCount: 1,
+export const RAW_DETECTION_DSP_CONSTRAINTS = {
     echoCancellation: false,
     noiseSuppression: false,
     autoGainControl: false,
+};
+
+export const DEFAULT_AUDIO_CONSTRAINTS = {
+    channelCount: 1,
+    ...RAW_DETECTION_DSP_CONSTRAINTS,
 };
 
 export async function requestMicrophoneStream(
@@ -26,13 +30,47 @@ export async function requestMicrophoneStream(
             error?.name === "OverconstrainedError" ||
             error?.name === "ConstraintNotSatisfiedError"
         ) {
-            return await navigator.mediaDevices.getUserMedia({
-                audio: true,
-                video: false,
-            });
+            // First fallback: drop channelCount constraint while STILL keeping
+            // echoCancellation/noiseSuppression/autoGainControl disabled.
+            try {
+                return await navigator.mediaDevices.getUserMedia({
+                    audio: RAW_DETECTION_DSP_CONSTRAINTS,
+                    video: false,
+                });
+            } catch (secondError) {
+                if (
+                    secondError?.name === "OverconstrainedError" ||
+                    secondError?.name === "ConstraintNotSatisfiedError"
+                ) {
+                    return await navigator.mediaDevices.getUserMedia({
+                        audio: true,
+                        video: false,
+                    });
+                }
+                throw secondError;
+            }
         }
         throw error;
     }
+}
+
+export function inspectMicrophoneDSP(stream) {
+    const track = stream?.getAudioTracks?.()[0];
+    if (!track || typeof track.getSettings !== "function") {
+        return { settings: null, warning: null };
+    }
+    const settings = track.getSettings();
+    const enabled = [];
+    if (settings.echoCancellation === true) enabled.push("echoCancellation");
+    if (settings.noiseSuppression === true) enabled.push("noiseSuppression");
+    if (settings.autoGainControl === true) enabled.push("autoGainControl");
+
+    const warning =
+        enabled.length > 0
+            ? `Browser/OS audio processing remained active (${enabled.join(", ")}), which can degrade anti-spoofing accuracy.`
+            : null;
+
+    return { settings, warning };
 }
 
 export function formatMicrophoneError(error) {

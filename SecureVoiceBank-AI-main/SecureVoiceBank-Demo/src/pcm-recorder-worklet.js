@@ -8,12 +8,37 @@ class PCMRecorderProcessor extends AudioWorkletProcessor {
         this.streamBuffer = [];
         this.streamSampleCount = 0;
 
+        this.liveBuffer = [];
+        this.liveSampleCount = 0;
+
         this.port.onmessage = (event) => {
             if (event.data === "reset") {
                 this.windowBuffer = [];
                 this.windowSampleCount = 0;
                 this.streamBuffer = [];
                 this.streamSampleCount = 0;
+                this.liveBuffer = [];
+                this.liveSampleCount = 0;
+            } else if (event.data === "flush") {
+                if (this.liveSampleCount > 0) {
+                    const remaining = this._combine(
+                        this.liveBuffer,
+                        this.liveSampleCount
+                    );
+                    const rms = this._computeRms(remaining);
+                    this.port.postMessage(
+                        {
+                            type: "live_pcm",
+                            samples: remaining,
+                            sampleRate,
+                            rms,
+                            flushed: true,
+                        },
+                        [remaining.buffer]
+                    );
+                    this.liveBuffer = [];
+                    this.liveSampleCount = 0;
+                }
             }
         };
     }
@@ -40,6 +65,31 @@ class PCMRecorderProcessor extends AudioWorkletProcessor {
         return combined;
     }
 
+    _downmixMono(input) {
+        const numChannels = input.length;
+        const first = input[0];
+        if (!first) {
+            return null;
+        }
+        const length = first.length;
+        if (numChannels === 1) {
+            return new Float32Array(first);
+        }
+        // Average all active channels cleanly so stereo/right-only interfaces never drop signal.
+        const mono = new Float32Array(length);
+        const scale = 1.0 / numChannels;
+        for (let ch = 0; ch < numChannels; ch++) {
+            const chData = input[ch];
+            if (!chData) {
+                continue;
+            }
+            for (let i = 0; i < length; i++) {
+                mono[i] += chData[i] * scale;
+            }
+        }
+        return mono;
+    }
+
     process(inputs) {
         const input = inputs[0];
 
@@ -47,11 +97,42 @@ class PCMRecorderProcessor extends AudioWorkletProcessor {
             return true;
         }
 
-        const channel = input[0];
-        const copyForWindow = new Float32Array(channel);
-        const copyForStream = new Float32Array(channel);
+        const mono = this._downmixMono(input);
+        if (!mono || mono.length === 0) {
+            return true;
+        }
 
-        // 1. Streaming ~200 ms PCM frames for low-latency CallShield STT
+        const copyForLive = new Float32Array(mono);
+        const copyForStream = new Float32Array(mono);
+        const copyForWindow = new Float32Array(mono);
+
+        // 1. Continuous lossless ~250 ms Float32 PCM frames for WS /ws/live-detect
+        this.liveBuffer.push(copyForLive);
+        this.liveSampleCount += copyForLive.length;
+
+        const liveTarget = Math.max(2048, Math.round(sampleRate * 0.25));
+        if (this.liveSampleCount >= liveTarget) {
+            const combined = this._combine(this.liveBuffer, this.liveSampleCount);
+            const liveChunk = combined.slice(0, liveTarget);
+            const rms = this._computeRms(liveChunk);
+
+            this.port.postMessage(
+                {
+                    type: "live_pcm",
+                    samples: liveChunk,
+                    sampleRate,
+                    rms,
+                    flushed: false,
+                },
+                [liveChunk.buffer]
+            );
+
+            const remaining = combined.slice(liveTarget);
+            this.liveBuffer = remaining.length > 0 ? [remaining] : [];
+            this.liveSampleCount = remaining.length;
+        }
+
+        // 2. Streaming ~200 ms PCM frames for low-latency CallShield STT (VoIP)
         this.streamBuffer.push(copyForStream);
         this.streamSampleCount += copyForStream.length;
 
@@ -76,7 +157,7 @@ class PCMRecorderProcessor extends AudioWorkletProcessor {
             this.streamSampleCount = remaining.length;
         }
 
-        // 2. 4-second windows for DF-Arena 1B voice detection
+        // 3. 4-second windows preserved for VoIP compatibility
         this.windowBuffer.push(copyForWindow);
         this.windowSampleCount += copyForWindow.length;
 

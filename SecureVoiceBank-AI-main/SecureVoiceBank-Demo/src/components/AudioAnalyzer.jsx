@@ -158,7 +158,7 @@ function AudioAnalyzer() {
         if (
             !supportedTypes.includes(file.type) &&
             !file.name.match(
-                /\.(mp3|wav|m4a|flac|ogg|aac)$/i
+                /\.(mp3|mpeg|mpga|wav|m4a|flac|ogg|aac|webm)$/i
             )
         ) {
 
@@ -567,7 +567,7 @@ function AudioAnalyzer() {
 
                     <div className="upload-formats">
 
-                        WAV · MP3 · M4A · FLAC · OGG · AAC
+                        WAV · MP3 · MPEG · M4A · FLAC · OGG · AAC
 
                     </div>
 

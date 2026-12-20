@@ -4,9 +4,10 @@ import {
     isHistoryAutoSaveEnabled,
     isConfidenceVisible,
 } from "../utils/history";
-import { getApiUrl } from "../utils/api";
+import { getWsUrl } from "../utils/api";
 import {
     requestMicrophoneStream,
+    inspectMicrophoneDSP,
     formatMicrophoneError,
 } from "../utils/microphone";
 import pcmWorkletUrl from "../pcm-recorder-worklet.js?url";
@@ -19,126 +20,546 @@ import {
     LoaderCircle,
 } from "lucide-react";
 
+const MAX_RECONNECT_ATTEMPTS = 5;
+const WATCHDOG_PING_MS = 15000;
+const MAX_PENDING_PCM_FRAMES = 40; // bounded ~10s frame buffer during brief WS reconnect
+
 function LiveDetector({ embedded = false } = {}) {
     const [isRecording, setIsRecording] = useState(false);
     const [isAnalyzing, setIsAnalyzing] = useState(false);
     const [error, setError] = useState(null);
     const [errorDetails, setErrorDetails] = useState(null);
+    const [notice, setNotice] = useState(null);
     const [audioLevel, setAudioLevel] = useState(0);
     const [detectionResult, setDetectionResult] = useState(null);
     const [detectionHistory, setDetectionHistory] = useState([]);
-    const [voiceStatus, setVoiceStatus] = useState("standby");
+    const [voiceStatus, setVoiceStatus] = useState("standby"); // standby | listening | uncertain | speech | silence
+    const [voicedSeconds, setVoicedSeconds] = useState(0);
+    const [minVoicedSeconds, setMinVoicedSeconds] = useState(3.0);
 
     const streamRef = useRef(null);
-
-    const pcmWorkletRef = useRef(null);
-
     const audioContextRef = useRef(null);
+    const sourceNodeRef = useRef(null);
+    const pcmWorkletRef = useRef(null);
+    const silentGainRef = useRef(null);
     const analyserRef = useRef(null);
     const animationRef = useRef(null);
 
+    const wsRef = useRef(null);
+    const wsConfiguredRef = useRef(false);
+    const pendingPcmRef = useRef([]);
+    const reconnectTimerRef = useRef(null);
+    const reconnectAttemptsRef = useRef(0);
+    const watchdogTimerRef = useRef(null);
+    const stopTimerRef = useRef(null);
+
     const timelineRef = useRef(null);
-
     const sessionStartRef = useRef(null);
-    const windowCounterRef = useRef(0);
-
-    const sessionResultsRef = useRef([]);
-    const sessionSavedRef = useRef(false);
-    const sessionFinalizeTimerRef = useRef(null);
-    const finalizingSessionRef = useRef(false);
-
-    // Prevent starting another recording after Stop
+    const sessionIdRef = useRef(0);
     const recordingActiveRef = useRef(false);
+    const latestDetectionRef = useRef(null);
+    const latestHistoryRef = useRef([]);
+    const sessionSavedRef = useRef(false);
+    const sampleRateRef = useRef(48000);
 
-    // --------------------------------------------------
-    // Analysis queue
-    // --------------------------------------------------
+    const clearTimers = () => {
+        if (reconnectTimerRef.current) {
+            clearTimeout(reconnectTimerRef.current);
+            reconnectTimerRef.current = null;
+        }
+        if (watchdogTimerRef.current) {
+            clearInterval(watchdogTimerRef.current);
+            watchdogTimerRef.current = null;
+        }
+        if (stopTimerRef.current) {
+            clearTimeout(stopTimerRef.current);
+            stopTimerRef.current = null;
+        }
+    };
 
-    const analysisQueueRef = useRef([]);
-    const processingQueueRef = useRef(false);
+    const teardownAudioGraph = () => {
+        if (animationRef.current) {
+            cancelAnimationFrame(animationRef.current);
+            animationRef.current = null;
+        }
+        if (pcmWorkletRef.current) {
+            try {
+                pcmWorkletRef.current.port.onmessage = null;
+                pcmWorkletRef.current.port.postMessage("reset");
+                pcmWorkletRef.current.disconnect();
+            } catch {
+                // Ignore disconnect errors
+            }
+            pcmWorkletRef.current = null;
+        }
+        if (sourceNodeRef.current) {
+            try {
+                sourceNodeRef.current.disconnect();
+            } catch {
+                // Ignore
+            }
+            sourceNodeRef.current = null;
+        }
+        if (silentGainRef.current) {
+            try {
+                silentGainRef.current.disconnect();
+            } catch {
+                // Ignore
+            }
+            silentGainRef.current = null;
+        }
+        analyserRef.current = null;
+        if (streamRef.current) {
+            streamRef.current.getTracks().forEach((track) => {
+                track.onended = null;
+                track.stop();
+            });
+            streamRef.current = null;
+        }
+        if (audioContextRef.current) {
+            const ac = audioContextRef.current;
+            audioContextRef.current = null;
+            ac.close().catch(() => {});
+        }
+    };
 
-    // --------------------------------------------------
-    // Start microphone
-    // --------------------------------------------------
+    const closeWebSocket = () => {
+        if (wsRef.current) {
+            const ws = wsRef.current;
+            wsRef.current = null;
+            wsConfiguredRef.current = false;
+            try {
+                ws.onopen = null;
+                ws.onmessage = null;
+                ws.onerror = null;
+                ws.onclose = null;
+                if (
+                    ws.readyState === WebSocket.OPEN ||
+                    ws.readyState === WebSocket.CONNECTING
+                ) {
+                    ws.close();
+                }
+            } catch {
+                // Ignore
+            }
+        }
+    };
+
+    const finalizeSessionHistory = (finalDetection = null) => {
+        if (sessionSavedRef.current) {
+            return;
+        }
+
+        const det = finalDetection || latestDetectionRef.current;
+        const windows = latestHistoryRef.current;
+
+        if (
+            !det ||
+            !["AI", "GENUINE"].includes(det.verdict) ||
+            Number(det.windows_analyzed || 0) === 0
+        ) {
+            return;
+        }
+
+        const duration = sessionStartRef.current
+            ? (Date.now() - sessionStartRef.current) / 1000
+            : 0;
+
+        const speechWindows = windows.filter(
+            (w) => w.status === "AI" || w.status === "GENUINE"
+        );
+        const aiWindows = speechWindows.filter((w) => w.status === "AI").length;
+        const genuineWindows = speechWindows.filter(
+            (w) => w.status === "GENUINE"
+        ).length;
+
+        if (isHistoryAutoSaveEnabled()) {
+            saveHistory({
+                source: "Live Voice",
+                verdict: det.verdict,
+                label: det.label,
+                confidence: Number(Number(det.confidence || 0).toFixed(2)),
+                averageAi: Number(Number(det.ai_probability || 0).toFixed(2)),
+                genuineProbability: Number(
+                    Number(det.genuine_probability || 0).toFixed(2)
+                ),
+                peakAi: Number(
+                    Number(det.maximum_ai_probability || det.ai_probability || 0).toFixed(2)
+                ),
+                windowsAnalyzed: Number(det.windows_analyzed || speechWindows.length),
+                speechWindows: Number(det.windows_analyzed || speechWindows.length),
+                aiWindows,
+                genuineWindows,
+                silenceWindows: 0,
+                threshold: Number(det.threshold || 45),
+                duration: Number(duration.toFixed(1)),
+                model: det.model || "DF-Arena 1B",
+            });
+        }
+
+        sessionSavedRef.current = true;
+    };
+
+    const applyServerPayload = (data, activeSessionId) => {
+        if (activeSessionId !== sessionIdRef.current) {
+            return;
+        }
+        const det = data.detection;
+        if (!det) {
+            return;
+        }
+
+        setVoicedSeconds(Number(data.voiced_seconds || det.voiced_seconds || 0));
+        if (det.min_voiced_seconds) {
+            setMinVoicedSeconds(Number(det.min_voiced_seconds));
+        }
+
+        const state = String(data.state || det.label || "LISTENING").toUpperCase();
+
+        if (Array.isArray(det.window_results) && det.window_results.length > 0) {
+            const mapped = det.window_results.map((w) => ({
+                window: w.window,
+                start: Number(w.start || 0),
+                end: Number(w.end || 0),
+                status: w.ai_probability >= Number(det.threshold || 45) ? "AI" : "GENUINE",
+                aiProbability: Number(w.ai_probability || 0),
+                aggregateAi: Number(w.aggregate_ai_probability ?? det.ai_probability ?? 0),
+            }));
+            latestHistoryRef.current = mapped;
+            setDetectionHistory(mapped);
+        }
+
+        if (state === "LISTENING") {
+            setIsAnalyzing(false);
+            if (!data.speech_detected && Number(data.total_stream_seconds || 0) >= 4.0) {
+                setVoiceStatus("silence");
+            } else {
+                setVoiceStatus("listening");
+            }
+            return;
+        }
+
+        latestDetectionRef.current = det;
+        setDetectionResult(det);
+        setIsAnalyzing(false);
+
+        if (state === "UNCERTAIN") {
+            setVoiceStatus("uncertain");
+        } else {
+            setVoiceStatus("speech");
+        }
+    };
+
+    const flushPendingFrames = (ws) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN || !wsConfiguredRef.current) {
+            return;
+        }
+        while (pendingPcmRef.current.length > 0 && ws.readyState === WebSocket.OPEN) {
+            const buf = pendingPcmRef.current.shift();
+            try {
+                ws.send(buf);
+            } catch {
+                break;
+            }
+        }
+    };
+
+    const connectLiveWebSocket = (activeSessionId) => {
+        if (activeSessionId !== sessionIdRef.current || !recordingActiveRef.current) {
+            return;
+        }
+
+        closeWebSocket();
+
+        const ws = new WebSocket(getWsUrl("/ws/live-detect"));
+        ws.binaryType = "arraybuffer";
+        wsRef.current = ws;
+        wsConfiguredRef.current = false;
+
+        ws.onopen = () => {
+            if (activeSessionId !== sessionIdRef.current) {
+                ws.close();
+                return;
+            }
+            reconnectAttemptsRef.current = 0;
+            setError(null);
+            ws.send(
+                JSON.stringify({
+                    type: "config",
+                    sample_rate: sampleRateRef.current,
+                    channels: 1,
+                    format: "f32",
+                })
+            );
+            wsConfiguredRef.current = true;
+            flushPendingFrames(ws);
+
+            if (watchdogTimerRef.current) {
+                clearInterval(watchdogTimerRef.current);
+            }
+            watchdogTimerRef.current = setInterval(() => {
+                if (ws.readyState === WebSocket.OPEN) {
+                    try {
+                        ws.send(JSON.stringify({ type: "ping", ts: Date.now() }));
+                    } catch {
+                        // Ignore send failure; onclose handles reconnect
+                    }
+                }
+            }, WATCHDOG_PING_MS);
+        };
+
+        ws.onmessage = (event) => {
+            if (activeSessionId !== sessionIdRef.current) {
+                return;
+            }
+            try {
+                const msg = JSON.parse(event.data);
+                if (msg.type === "ready" || msg.type === "configured") {
+                    if (msg.min_voiced_seconds) {
+                        setMinVoicedSeconds(Number(msg.min_voiced_seconds));
+                    }
+                    return;
+                }
+                if (msg.type === "pong" || msg.type === "reset_ack") {
+                    return;
+                }
+                if (msg.type === "warning") {
+                    console.warn("Live detection warning:", msg.message);
+                    return;
+                }
+                if (msg.type === "error") {
+                    setError(msg.message || "Live detection stream error.");
+                    if (msg.fatal) {
+                        stopRecording();
+                    }
+                    return;
+                }
+                if (msg.type === "update") {
+                    applyServerPayload(msg, activeSessionId);
+                    return;
+                }
+                if (msg.type === "final") {
+                    applyServerPayload(msg, activeSessionId);
+                    finalizeSessionHistory(msg.detection);
+                    closeWebSocket();
+                    if (stopTimerRef.current) {
+                        clearTimeout(stopTimerRef.current);
+                        stopTimerRef.current = null;
+                    }
+                }
+            } catch (err) {
+                console.error("Invalid live WS message:", err);
+            }
+        };
+
+        ws.onerror = () => {
+            if (activeSessionId === sessionIdRef.current && recordingActiveRef.current) {
+                setError("Live detection connection interrupted — attempting to reconnect...");
+            }
+        };
+
+        ws.onclose = () => {
+            wsConfiguredRef.current = false;
+            if (wsRef.current === ws) {
+                wsRef.current = null;
+            }
+            if (
+                activeSessionId === sessionIdRef.current &&
+                recordingActiveRef.current
+            ) {
+                if (reconnectAttemptsRef.current < MAX_RECONNECT_ATTEMPTS) {
+                    const attempt = reconnectAttemptsRef.current + 1;
+                    reconnectAttemptsRef.current = attempt;
+                    const delayMs = Math.min(4000, 500 * Math.pow(2, attempt - 1));
+                    setError(
+                        `Live stream disconnected. Reconnecting (attempt ${attempt}/${MAX_RECONNECT_ATTEMPTS})...`
+                    );
+                    reconnectTimerRef.current = setTimeout(() => {
+                        connectLiveWebSocket(activeSessionId);
+                    }, delayMs);
+                } else {
+                    setError(
+                        "Lost connection to live voice detection backend. Click Start Live Detection to restart."
+                    );
+                    stopRecording();
+                }
+            }
+        };
+    };
+
+    const updateAudioLevel = () => {
+        if (!analyserRef.current) {
+            return;
+        }
+        const analyser = analyserRef.current;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        analyser.getByteFrequencyData(data);
+
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) {
+            sum += data[i];
+        }
+        setAudioLevel(sum / data.length);
+        animationRef.current = requestAnimationFrame(updateAudioLevel);
+    };
+
+    const startAudioCapture = async (activeSessionId) => {
+        const stream = await requestMicrophoneStream();
+        const { settings, warning } = inspectMicrophoneDSP(stream);
+        console.log("SecureVoiceBank MIC SETTINGS:", settings);
+        setNotice(warning);
+
+        if (activeSessionId !== sessionIdRef.current || !recordingActiveRef.current) {
+            stream.getTracks().forEach((t) => t.stop());
+            return;
+        }
+
+        streamRef.current = stream;
+
+        const audioTrack = stream.getAudioTracks()[0];
+        if (audioTrack) {
+            audioTrack.onended = () => {
+                if (activeSessionId === sessionIdRef.current && recordingActiveRef.current) {
+                    setError(
+                        "Microphone disconnected or changed. Re-acquiring audio device..."
+                    );
+                    restartAudioInput(activeSessionId);
+                }
+            };
+        }
+
+        const audioContext = new AudioContext();
+        if (audioContext.state === "suspended") {
+            await audioContext.resume();
+        }
+        audioContextRef.current = audioContext;
+        sampleRateRef.current = audioContext.sampleRate;
+
+        await audioContext.audioWorklet.addModule(pcmWorkletUrl);
+
+        if (activeSessionId !== sessionIdRef.current || !recordingActiveRef.current) {
+            audioContext.close().catch(() => {});
+            return;
+        }
+
+        const source = audioContext.createMediaStreamSource(stream);
+        sourceNodeRef.current = source;
+
+        const analyser = audioContext.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.8;
+        analyserRef.current = analyser;
+
+        const worklet = new AudioWorkletNode(audioContext, "pcm-recorder-processor");
+        pcmWorkletRef.current = worklet;
+
+        const silentGain = audioContext.createGain();
+        silentGain.gain.value = 0;
+        silentGainRef.current = silentGain;
+
+        source.connect(analyser);
+        source.connect(worklet);
+        worklet.connect(silentGain);
+        silentGain.connect(audioContext.destination);
+
+        worklet.port.onmessage = (event) => {
+            if (activeSessionId !== sessionIdRef.current) {
+                return;
+            }
+            if (!event.data || event.data.type !== "live_pcm") {
+                return;
+            }
+            const samples = event.data.samples;
+            if (!samples || !samples.length) {
+                return;
+            }
+
+            const float32Copy =
+                samples instanceof Float32Array ? samples : new Float32Array(samples);
+            const pcmBuffer = float32Copy.buffer;
+
+            const ws = wsRef.current;
+            if (ws && ws.readyState === WebSocket.OPEN && wsConfiguredRef.current) {
+                try {
+                    ws.send(pcmBuffer);
+                } catch {
+                    if (pendingPcmRef.current.length >= MAX_PENDING_PCM_FRAMES) {
+                        pendingPcmRef.current.shift();
+                    }
+                    pendingPcmRef.current.push(pcmBuffer);
+                }
+            } else if (recordingActiveRef.current) {
+                if (pendingPcmRef.current.length >= MAX_PENDING_PCM_FRAMES) {
+                    pendingPcmRef.current.shift();
+                }
+                pendingPcmRef.current.push(pcmBuffer);
+            }
+        };
+
+        updateAudioLevel();
+    };
+
+    const restartAudioInput = async (activeSessionId) => {
+        try {
+            teardownAudioGraph();
+            await startAudioCapture(activeSessionId);
+            if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+                wsRef.current.send(
+                    JSON.stringify({
+                        type: "config",
+                        sample_rate: sampleRateRef.current,
+                        channels: 1,
+                        format: "f32",
+                    })
+                );
+            }
+            setError(null);
+        } catch (err) {
+            const formatted = formatMicrophoneError(err);
+            setError(formatted.message);
+            setErrorDetails(formatted.technicalDetails);
+            stopRecording();
+        }
+    };
 
     const startRecording = async () => {
         try {
+            clearTimers();
+            closeWebSocket();
+            teardownAudioGraph();
+
+            const nextSession = sessionIdRef.current + 1;
+            sessionIdRef.current = nextSession;
+
             setError(null);
             setErrorDetails(null);
+            setNotice(null);
             setDetectionResult(null);
             setDetectionHistory([]);
+            setVoicedSeconds(0);
+            setVoiceStatus("listening");
+            setIsAnalyzing(false);
 
             sessionStartRef.current = Date.now();
-            windowCounterRef.current = 0;
-
-            sessionResultsRef.current = [];
+            latestDetectionRef.current = null;
+            latestHistoryRef.current = [];
+            pendingPcmRef.current = [];
             sessionSavedRef.current = false;
-            finalizingSessionRef.current = false;
-
-            if (sessionFinalizeTimerRef.current) {
-                clearTimeout(sessionFinalizeTimerRef.current);
-                sessionFinalizeTimerRef.current = null;
-            }
-
-            const stream = await requestMicrophoneStream();
-
-            const audioTrack = stream.getAudioTracks()[0];
-
-            console.log("SecureVoiceBank MIC SETTINGS:", audioTrack?.getSettings?.());
-            console.log("SecureVoiceBank MIC CAPABILITIES:", audioTrack?.getCapabilities?.());
-
-            streamRef.current = stream;
+            reconnectAttemptsRef.current = 0;
             recordingActiveRef.current = true;
 
-            // ------------------------------------------------
-            // Microphone activity analyser
-            // ------------------------------------------------
-
-            const audioContext = new AudioContext();
-            if (audioContext.state === "suspended") {
-                await audioContext.resume();
-            }
-
-            audioContextRef.current = audioContext;
-
-            const source =
-                audioContext.createMediaStreamSource(stream);
-
-            const analyser = audioContext.createAnalyser();
-
-            analyser.fftSize = 256;
-            analyser.smoothingTimeConstant = 0.8;
-
-            source.connect(analyser);
-
-            analyserRef.current = analyser;
-
-            // Start raw PCM capture through AudioWorklet
-            await startPCMRecording(stream);
-
-            updateAudioLevel();
+            await startAudioCapture(nextSession);
+            connectLiveWebSocket(nextSession);
 
             setIsRecording(true);
-
-            console.log(
-                "Live microphone recording started."
-            );
+            console.log("Live microphone streaming started (WS /ws/live-detect).");
         } catch (err) {
-            console.error(
-                "Microphone error:",
-                err
-            );
-
+            console.error("Microphone error:", err);
             recordingActiveRef.current = false;
-            if (streamRef.current) {
-                streamRef.current.getTracks().forEach((t) => t.stop());
-                streamRef.current = null;
-            }
-            if (audioContextRef.current) {
-                audioContextRef.current.close().catch(() => {});
-                audioContextRef.current = null;
-            }
+            teardownAudioGraph();
+            closeWebSocket();
             setIsRecording(false);
+            setVoiceStatus("standby");
 
             const formatted = formatMicrophoneError(err);
             setError(formatted.message);
@@ -146,745 +567,74 @@ function LiveDetector({ embedded = false } = {}) {
         }
     };
 
-
-    const float32ToWavBlob = (
-        samples,
-        sampleRate
-    ) => {
-        const buffer = new ArrayBuffer(
-            44 + samples.length * 2
-        );
-
-        const view = new DataView(buffer);
-
-        const writeString = (offset, string) => {
-            for (let i = 0; i < string.length; i++) {
-                view.setUint8(
-                    offset + i,
-                    string.charCodeAt(i)
-                );
-            }
-        };
-
-        writeString(0, "RIFF");
-
-        view.setUint32(
-            4,
-            36 + samples.length * 2,
-            true
-        );
-
-        writeString(8, "WAVE");
-        writeString(12, "fmt ");
-
-        view.setUint32(16, 16, true);
-        view.setUint16(20, 1, true);
-        view.setUint16(22, 1, true);
-
-        view.setUint32(
-            24,
-            sampleRate,
-            true
-        );
-
-        view.setUint32(
-            28,
-            sampleRate * 2,
-            true
-        );
-
-        view.setUint16(32, 2, true);
-        view.setUint16(34, 16, true);
-
-        writeString(36, "data");
-
-        view.setUint32(
-            40,
-            samples.length * 2,
-            true
-        );
-
-        let offset = 44;
-
-        for (let i = 0; i < samples.length; i++) {
-            const sample = Math.max(
-                -1,
-                Math.min(1, samples[i])
-            );
-
-            const value =
-                sample < 0
-                    ? sample * 0x8000
-                    : sample * 0x7fff;
-
-            view.setInt16(
-                offset,
-                value,
-                true
-            );
-
-            offset += 2;
-        }
-
-        return new Blob(
-            [view],
-            { type: "audio/wav" }
-        );
-    };
-
-    const startPCMRecording = async (stream) => {
-        const audioContext =
-            audioContextRef.current;
-
-        if (!audioContext) {
-            throw new Error(
-                "AudioContext is not available."
-            );
-        }
-
-        await audioContext.audioWorklet.addModule(
-            pcmWorkletUrl
-        );
-
-        const source =
-            audioContext.createMediaStreamSource(
-                stream
-            );
-
-        const worklet =
-            new AudioWorkletNode(
-                audioContext,
-                "pcm-recorder-processor"
-            );
-
-        const silentGain =
-            audioContext.createGain();
-
-        silentGain.gain.value = 0;
-
-        source.connect(worklet);
-        worklet.connect(silentGain);
-        silentGain.connect(
-            audioContext.destination
-        );
-
-        pcmWorkletRef.current = worklet;
-
-        worklet.port.onmessage = (event) => {
-            if (
-                !event.data ||
-                event.data.type !== "audio"
-            ) {
-                return;
-            }
-
-            const samples =
-                new Float32Array(
-                    event.data.samples
-                );
-
-            const sampleRate =
-                event.data.sampleRate;
-
-            console.log(
-                "PCM WINDOW RECEIVED:",
-                {
-                    samples: samples.length,
-                    sampleRate,
-                    duration:
-                        samples.length /
-                        sampleRate,
-                }
-            );
-
-            const wavBlob =
-                float32ToWavBlob(
-                    samples,
-                    sampleRate
-                );
-
-            console.log(
-                "PCM WAV CREATED:",
-                Math.round(
-                    wavBlob.size / 1024
-                ),
-                "KB"
-            );
-
-            analysisQueueRef.current.push({
-                blob: wavBlob,
-                windowNumber:
-                    windowCounterRef.current++,
-                windowStart:
-                    (Date.now() -
-                        sessionStartRef.current) /
-                    1000,
-                windowEnd:
-                    (Date.now() -
-                        sessionStartRef.current) /
-                    1000 +
-                    samples.length /
-                    sampleRate,
-            });
-
-            processAnalysisQueue();
-        };
-    };
-
-
-    // --------------------------------------------------
-    // Process audio windows sequentially
-    // --------------------------------------------------
-
-    const processAnalysisQueue = async () => {
-        if (processingQueueRef.current) {
-            return;
-        }
-
-        if (
-            analysisQueueRef.current.length ===
-            0
-        ) {
-            return;
-        }
-
-        processingQueueRef.current = true;
-
-        while (
-            analysisQueueRef.current.length >
-            0
-        ) {
-            const audioWindow =
-                analysisQueueRef.current.shift();
-
-            await sendAudioToBackend(
-                audioWindow
-            );
-        }
-
-        processingQueueRef.current = false;
-    };
-
-    // --------------------------------------------------
-    // Send complete audio file to backend
-    // --------------------------------------------------
-
-    const sendAudioToBackend = async (
-        audioWindow
-    ) => {
-
-        const {
-            blob: audioBlob,
-            windowNumber,
-            windowStart,
-            windowEnd,
-        } = audioWindow;
-
-        try {
-            setIsAnalyzing(true);
-            setError(null);
-
-            // Hide the previous result while this new
-            // audio window is being analyzed.
-            setDetectionResult(null);
-            setVoiceStatus("analyzing");
-
-            const formData = new FormData();
-
-            const fileExtension =
-                audioBlob.type === "audio/wav"
-                    ? "wav"
-                    : "webm";
-
-            formData.append(
-                "file",
-                audioBlob,
-                `live_audio.${fileExtension}`
-            );
-
-            console.log(
-                "Sending complete audio window to SecureVoiceBank backend..."
-            );
-
-            const response =
-                await fetch(
-                    getApiUrl("/api/live-detect"),
-                    {
-                        method: "POST",
-                        body: formData,
-                    }
-                );
-
-            if (!response.ok) {
-                let message =
-                    "Live detection failed.";
-
-                try {
-                    const errorData =
-                        await response.json();
-
-                    if (errorData.detail) {
-                        message =
-                            errorData.detail;
-                    }
-                } catch {
-                    // Ignore JSON parsing errors
-                }
-
-                throw new Error(message);
-            }
-
-            const data =
-                await response.json();
-
-            console.log(
-                "LIVE DETECTION RESULT:",
-                data
-            );
-
-            if (
-                data.success &&
-                data.speech_detected &&
-                data.detection
-            ) {
-                // Speech exists → show the real AI/Genuine result
-                setDetectionResult(data.detection);
-                setVoiceStatus("speech");
-
-                const result = {
-                    window: windowNumber + 1,
-                    start: windowStart,
-                    end: windowEnd,
-                    status: data.detection.verdict,
-                    aiProbability:
-                        Number(
-                            data.detection.maximum_ai_probability
-                        ) || 0,
-                };
-
-                sessionResultsRef.current.push({
-                    ...result,
-                    confidence:
-                        Number(
-                            data.detection.confidence
-                        ) || 0,
-                    aiProbabilityAverage:
-                        Number(
-                            data.detection.ai_probability
-                        ) || 0,
-                    genuineProbability:
-                        Number(
-                            data.detection.genuine_probability
-                        ) || 0,
-                    model:
-                        data.detection.model ||
-                        "DF-Arena 1B",
-                });
-
-                setDetectionHistory((previous) => [
-                    ...previous,
-                    result,
-                ]);
-            }
-
-            if (
-                data.success &&
-                !data.speech_detected
-            ) {
-                // Silence → remove any previous AI/Genuine score
-                setDetectionResult(null);
-                setVoiceStatus("silence");
-
-                setDetectionHistory((previous) => [
-                    ...previous,
-                    {
-                        window: windowNumber + 1,
-                        start: windowStart,
-                        end: windowEnd,
-                        status: "SILENCE",
-                        aiProbability: null,
-                    },
-                ]);
-
-                console.log(
-                    "No speech detected in this window."
-                );
-            }
-        } catch (err) {
-            console.error(
-                "Live backend error:",
-                err
-            );
-
-            setError(err.message);
-        } finally {
-            setIsAnalyzing(false);
-        }
-    };
-
-    // --------------------------------------------------
-    // Audio activity meter
-    // --------------------------------------------------
-
-    const updateAudioLevel = () => {
-        if (!analyserRef.current) {
-            return;
-        }
-
-        const analyser =
-            analyserRef.current;
-
-        const data =
-            new Uint8Array(
-                analyser.frequencyBinCount
-            );
-
-        analyser.getByteFrequencyData(
-            data
-        );
-
-        let sum = 0;
-
-        for (
-            let i = 0;
-            i < data.length;
-            i++
-        ) {
-            sum += data[i];
-        }
-
-        const average =
-            sum / data.length;
-
-        setAudioLevel(average);
-
-        animationRef.current =
-            requestAnimationFrame(
-                updateAudioLevel
-            );
-    };
-
-    // --------------------------------------------------
-    // Stop microphone
-    // --------------------------------------------------
-
-    const finalizeSessionHistory = () => {
-
-        if (sessionSavedRef.current) {
-            return;
-        }
-
-        const results = sessionResultsRef.current;
-
-        if (!results || results.length === 0) {
-            return;
-        }
-
-        // --------------------------------------------------
-        // Separate speech windows from silence.
-        // Silence does NOT participate in the AI probability
-        // calculation.
-        // --------------------------------------------------
-
-        const speechResults = results.filter(
-            (result) =>
-                result.status === "AI" ||
-                result.status === "GENUINE"
-        );
-
-        if (speechResults.length === 0) {
-            return;
-        }
-
-        // --------------------------------------------------
-        // Window counts
-        // --------------------------------------------------
-
-        const totalWindows =
-            windowCounterRef.current;
-
-        const speechWindows =
-            speechResults.length;
-
-        const aiWindows =
-            speechResults.filter(
-                (result) => result.status === "AI"
-            ).length;
-
-        const genuineWindows =
-            speechResults.filter(
-                (result) => result.status === "GENUINE"
-            ).length;
-
-        const silenceWindows =
-            Math.max(
-                0,
-                totalWindows - speechWindows
-            );
-
-        // --------------------------------------------------
-        // SESSION-LEVEL AI PROBABILITY
-        //
-        // Average the AI probability of every speech window.
-        // One extreme window should NOT decide the entire
-        // session.
-        // --------------------------------------------------
-
-        const averageAiProbability =
-            speechResults.reduce(
-                (sum, result) =>
-                    sum +
-                    Number(
-                        result.aiProbabilityAverage || 0
-                    ),
-                0
-            ) / speechResults.length;
-
-        const averageGenuineProbability =
-            100 - averageAiProbability;
-
-        // --------------------------------------------------
-        // HIGHEST SINGLE-WINDOW AI SCORE
-        //
-        // This is kept only as forensic information.
-        // It does NOT decide the session verdict.
-        // --------------------------------------------------
-
-        const peakAiProbability =
-            Math.max(
-                ...speechResults.map(
-                    (result) =>
-                        Number(
-                            result.aiProbability || 0
-                        )
-                )
-            );
-
-        // --------------------------------------------------
-        // FINAL SESSION VERDICT
-        // --------------------------------------------------
-
-        const AI_THRESHOLD = 45;
-
-        const isAI =
-            averageAiProbability >= AI_THRESHOLD;
-
-        // --------------------------------------------------
-        // SESSION CONFIDENCE
-        // --------------------------------------------------
-
-        const sessionConfidence = isAI
-            ? averageAiProbability
-            : averageGenuineProbability;
-
-        // --------------------------------------------------
-        // SESSION DURATION
-        // --------------------------------------------------
-
-        const duration =
-            sessionStartRef.current
-                ? (Date.now() -
-                    sessionStartRef.current) /
-                1000
-                : 0;
-
-        // --------------------------------------------------
-        // SAVE TO HISTORY
-        // --------------------------------------------------
-
-        if (isHistoryAutoSaveEnabled()) {
-
-            saveHistory({
-
-                source: "Live Voice",
-
-                // Final session verdict
-                verdict: isAI
-                    ? "AI"
-                    : "GENUINE",
-
-                // Aggregate session confidence
-                confidence:
-                    Number(
-                        sessionConfidence.toFixed(2)
-                    ),
-
-                // Aggregate probabilities
-                averageAi:
-                    Number(
-                        averageAiProbability.toFixed(2)
-                    ),
-
-                genuineProbability:
-                    Number(
-                        averageGenuineProbability.toFixed(2)
-                    ),
-
-                // Highest individual window score
-                // (for forensic reference only)
-                peakAi:
-                    Number(
-                        peakAiProbability.toFixed(2)
-                    ),
-
-                // Window statistics
-                windowsAnalyzed:
-                    totalWindows,
-
-                speechWindows:
-                    speechWindows,
-
-                aiWindows:
-                    aiWindows,
-
-                genuineWindows:
-                    genuineWindows,
-
-                silenceWindows:
-                    silenceWindows,
-
-                // Threshold used for the session decision
-                threshold:
-                    AI_THRESHOLD,
-
-                duration:
-                    Number(
-                        duration.toFixed(1)
-                    ),
-
-                model:
-                    speechResults[0]?.model ||
-                    "DF-Arena 1B",
-            });
-        }
-
-        sessionSavedRef.current = true;
-
-        console.log(
-            "SecureVoiceBank live session saved to history:",
-            {
-                verdict: isAI
-                    ? "AI"
-                    : "GENUINE",
-
-                averageAiProbability,
-                averageGenuineProbability,
-
-                peakAiProbability,
-
-                totalWindows,
-                speechWindows,
-                aiWindows,
-                genuineWindows,
-                silenceWindows,
-            }
-        );
-    };
-
-
     const stopRecording = () => {
         console.log("Stopping live detection...");
-
-        // Prevent another window from starting
         recordingActiveRef.current = false;
+        clearTimers();
 
-        // Stop microphone activity animation
-        if (animationRef.current) {
-            cancelAnimationFrame(animationRef.current);
-            animationRef.current = null;
-        }
-
-
-        // Stop PCM AudioWorklet
+        // Flush remaining buffered PCM from worklet before tearing down audio graph
         if (pcmWorkletRef.current) {
-            pcmWorkletRef.current.port.postMessage(
-                "reset"
-            );
-
-            pcmWorkletRef.current.disconnect();
-            pcmWorkletRef.current = null;
+            try {
+                pcmWorkletRef.current.port.postMessage("flush");
+            } catch {
+                // Ignore
+            }
         }
 
-        // Stop microphone tracks
-        if (streamRef.current) {
-            streamRef.current
-                .getTracks()
-                .forEach((track) => track.stop());
-
-            streamRef.current = null;
-        }
-
-        // Close audio analyser
-        if (audioContextRef.current) {
-            audioContextRef.current.close();
-            audioContextRef.current = null;
-        }
-
-        analyserRef.current = null;
-
+        const ws = wsRef.current;
         setAudioLevel(0);
         setIsRecording(false);
 
-        const waitForFinalAnalysis = () => {
-
-            if (sessionSavedRef.current) {
-                return;
+        // Give the flushed worklet message 120 ms to transmit before sending WS flush
+        setTimeout(() => {
+            teardownAudioGraph();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                try {
+                    flushPendingFrames(ws);
+                    ws.send(JSON.stringify({ type: "flush" }));
+                    stopTimerRef.current = setTimeout(() => {
+                        finalizeSessionHistory();
+                        closeWebSocket();
+                    }, 3000);
+                    return;
+                } catch {
+                    // Fall through to immediate finalize
+                }
             }
-
-            const queueStillProcessing =
-                processingQueueRef.current ||
-                analysisQueueRef.current.length > 0;
-
-            if (queueStillProcessing) {
-                sessionFinalizeTimerRef.current =
-                    setTimeout(
-                        waitForFinalAnalysis,
-                        250
-                    );
-
-                return;
-            }
-
             finalizeSessionHistory();
-
-        };
-
-        waitForFinalAnalysis();
+            closeWebSocket();
+        }, 120);
     };
 
-    // --------------------------------------------------
-    // Cleanup
-    // --------------------------------------------------
+    // React to audio hardware hot-plug / Bluetooth mic switches mid-session
+    useEffect(() => {
+        const mediaDevices = navigator?.mediaDevices;
+        if (!mediaDevices || typeof mediaDevices.addEventListener !== "function") {
+            return undefined;
+        }
+        const handleDeviceChange = () => {
+            if (!recordingActiveRef.current) {
+                return;
+            }
+            const track = streamRef.current?.getAudioTracks?.()[0];
+            if (!track || track.readyState !== "live") {
+                restartAudioInput(sessionIdRef.current);
+            }
+        };
+        mediaDevices.addEventListener("devicechange", handleDeviceChange);
+        return () => {
+            mediaDevices.removeEventListener("devicechange", handleDeviceChange);
+        };
+    }, []);
 
+    // Cleanup on unmount
     useEffect(() => {
         return () => {
-
-            if (sessionFinalizeTimerRef.current) {
-                clearTimeout(
-                    sessionFinalizeTimerRef.current
-                );
-            }
-
-            recordingActiveRef.current =
-                false;
-
-            if (streamRef.current) {
-                streamRef.current
-                    .getTracks()
-                    .forEach((track) =>
-                        track.stop()
-                    );
-            }
-
-            if (audioContextRef.current) {
-                audioContextRef.current.close();
-            }
-
-            if (animationRef.current) {
-                cancelAnimationFrame(
-                    animationRef.current
-                );
-            }
+            recordingActiveRef.current = false;
+            sessionIdRef.current += 1;
+            clearTimers();
+            teardownAudioGraph();
+            closeWebSocket();
         };
     }, []);
 
@@ -892,7 +642,6 @@ function LiveDetector({ embedded = false } = {}) {
         if (!timelineRef.current) {
             return;
         }
-
         timelineRef.current.scrollTo({
             left: timelineRef.current.scrollWidth,
             behavior: "smooth",
@@ -903,438 +652,281 @@ function LiveDetector({ embedded = false } = {}) {
     // UI values
     // --------------------------------------------------
 
-    const activityPercent =
-        Math.min(
-            100,
-            Math.round(
-                (audioLevel / 128) * 100
-            )
-        );
+    const activityPercent = Math.min(100, Math.round((audioLevel / 128) * 100));
+    const listeningPercent = Math.min(
+        100,
+        Math.round((voicedSeconds / Math.max(minVoicedSeconds, 0.1)) * 100)
+    );
 
-    const isAI =
-        detectionResult?.verdict ===
-        "AI";
+    const isAI = detectionResult?.verdict === "AI";
+    const isGenuine = detectionResult?.verdict === "GENUINE";
+    const isUncertain =
+        voiceStatus === "uncertain" || detectionResult?.verdict === "UNCERTAIN";
+    const isListening = voiceStatus === "listening" && !detectionResult;
+    const isSilence = voiceStatus === "silence" && !detectionResult;
 
-    const isGenuine =
-        detectionResult?.verdict ===
-        "GENUINE";
-
-    const isSilence =
-        voiceStatus === "silence";
-
-    const totalWindows =
-        detectionHistory.length;
-
-    const aiWindows =
-        detectionHistory.filter(
-            (item) => item.status === "AI"
-        ).length;
-
-    const genuineWindows =
-        detectionHistory.filter(
-            (item) => item.status === "GENUINE"
-        ).length;
-
-    const silenceWindows =
-        detectionHistory.filter(
-            (item) => item.status === "SILENCE"
-        ).length;
-
-    // --------------------------------------------------
-    // UI
-    // --------------------------------------------------
+    const totalWindows = detectionHistory.length;
+    const aiWindows = detectionHistory.filter((item) => item.status === "AI").length;
+    const genuineWindows = detectionHistory.filter(
+        (item) => item.status === "GENUINE"
+    ).length;
+    const silenceWindows = detectionHistory.filter(
+        (item) => item.status === "SILENCE"
+    ).length;
 
     return (
         <div className="live-detector">
-
             {/* HEADER */}
-
             <div className="live-header">
-
                 <div>
-
                     <div className="section-eyebrow">
                         <Activity size={14} />
-
                         LIVE AUDIO ANALYSIS
                     </div>
 
                     {embedded ? (
-                        <h2>
-                            Direct Voice Detection
-                        </h2>
+                        <h2>Direct Voice Detection</h2>
                     ) : (
-                        <h1>
-                            Direct Voice Detection
-                        </h1>
+                        <h1>Direct Voice Detection</h1>
                     )}
 
                     <p>
-                        Speak naturally into your
-                        microphone. SecureVoiceBank analyzes
-                        live speech for synthetic
-                        and cloned voice
-                        characteristics.
+                        Speak naturally into your microphone. SecureVoiceBank streams
+                        continuous PCM audio and converges on a smoothed verdict after
+                        {` ${minVoicedSeconds.toFixed(0)}s `}of voiced speech.
                     </p>
-
                 </div>
 
                 <div
-                    className={`live-status ${isRecording
-                        ? "active"
-                        : "inactive"
-                        }`}
+                    className={`live-status ${isRecording ? "active" : "inactive"}`}
                 >
-
                     <span className="status-dot" />
-
-                    {isRecording
-                        ? "MICROPHONE ACTIVE"
-                        : "STANDBY"}
-
+                    {isRecording ? "MICROPHONE ACTIVE" : "STANDBY"}
                 </div>
-
             </div>
 
-
             {/* MAIN CARD */}
-
             <div className="live-main-card">
-
                 <div className="mic-visual">
-
-                    <div
-                        className={`mic-ring ${isRecording
-                            ? "recording"
-                            : ""
-                            }`}
-                    >
-
+                    <div className={`mic-ring ${isRecording ? "recording" : ""}`}>
                         <div className="mic-icon">
-
-                            {isRecording ? (
-                                <Mic size={42} />
-                            ) : (
-                                <MicOff size={42} />
-                            )}
-
+                            {isRecording ? <Mic size={42} /> : <MicOff size={42} />}
                         </div>
-
                     </div>
-
                 </div>
 
-
                 <div className="live-info">
-
-                    <span className="small-label">
-                        INPUT SOURCE
-                    </span>
+                    <span className="small-label">INPUT SOURCE</span>
 
                     <h2>
-
                         {isRecording
-                            ? "Listening to microphone"
+                            ? isListening
+                                ? `Listening... (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s speech)`
+                                : "Listening to microphone"
                             : "Microphone ready"}
-
                     </h2>
 
                     <p>
-
                         {isRecording
-                            ? "Live audio is continuously collected and analyzed in 4-second windows."
+                            ? "Continuous raw PCM stream analyzed in overlapping 4s windows (1s hop) with Silero VAD and temporal smoothing."
                             : "Start the microphone to begin live voice analysis."}
-
                     </p>
 
-
                     {/* ACTIVITY */}
-
                     <div className="activity-section">
-
                         <div className="activity-header">
-
-                            <span>
-                                MICROPHONE ACTIVITY
-                            </span>
-
-                            <span>
-                                {activityPercent}%
-                            </span>
-
+                            <span>MICROPHONE ACTIVITY</span>
+                            <span>{activityPercent}%</span>
                         </div>
 
                         <div className="activity-bar">
-
                             <div
                                 className="activity-fill"
-                                style={{
-                                    width:
-                                        `${activityPercent}%`,
-                                }}
+                                style={{ width: `${activityPercent}%` }}
                             />
-
                         </div>
-
                     </div>
 
-
                     {/* BUTTON */}
-
                     {!isRecording ? (
-
                         <button
                             className="live-start-button"
-                            onClick={
-                                startRecording
-                            }
+                            onClick={startRecording}
                         >
-
                             <Mic size={19} />
-
                             Start Live Detection
-
                         </button>
-
                     ) : (
-
                         <button
                             className="live-stop-button"
-                            onClick={
-                                stopRecording
-                            }
+                            onClick={stopRecording}
                         >
-
                             <MicOff size={19} />
-
                             Stop Detection
-
                         </button>
-
                     )}
 
+                    {notice && (
+                        <div className="analysis-notice" role="status">
+                            <span>{notice}</span>
+                        </div>
+                    )}
 
                     {/* ERROR */}
-
                     {error && (
-
                         <div className="live-error" role="alert">
-
                             <ShieldAlert size={18} />
-
                             <div className="error-message-body">
-                                <span>
-                                    {error}
-                                </span>
+                                <span>{error}</span>
                                 {errorDetails && (
-                                    <details className="error-technical-details" data-testid="live-error-details">
+                                    <details
+                                        className="error-technical-details"
+                                        data-testid="live-error-details"
+                                    >
                                         <summary>Technical details</summary>
                                         <code>{errorDetails}</code>
                                     </details>
                                 )}
                             </div>
-
                         </div>
-
                     )}
-
                 </div>
-
             </div>
 
-
             {/* DETECTION RESULT */}
-
             <div
-                className={`live-result-card ${isSilence
-                    ? "result-silence"
-                    : isAI
-                        ? "result-ai"
-                        : isGenuine
-                            ? "result-genuine"
-                            : ""
-                    }`}
+                className={`live-result-card ${
+                    isSilence || isListening || isUncertain
+                        ? "result-silence"
+                        : isAI
+                            ? "result-ai"
+                            : isGenuine
+                                ? "result-genuine"
+                                : ""
+                }`}
             >
-
                 <div className="result-icon">
-
-                    {isAnalyzing ? (
-
-                        <LoaderCircle
-                            size={24}
-                            className="spin"
-                        />
-
-                    ) : isSilence ? (
-
-                        <Activity
-                            size={24}
-                        />
-
+                    {isAnalyzing || isListening ? (
+                        <LoaderCircle size={24} className="spin" />
+                    ) : isSilence || isUncertain ? (
+                        <Activity size={24} />
                     ) : isAI ? (
-
-                        <ShieldAlert
-                            size={24}
-                        />
-
+                        <ShieldAlert size={24} />
                     ) : (
-
-                        <ShieldCheck
-                            size={24}
-                        />
-
+                        <ShieldCheck size={24} />
                     )}
-
                 </div>
 
-
                 <div className="result-content">
-
                     <span className="small-label">
                         SecureVoiceBank DETECTION STATUS
                     </span>
 
                     <h3>
-
-                        {isAnalyzing
-                            ? "Analyzing latest voice window..."
+                        {isListening
+                            ? `Listening... (${listeningPercent}%)`
                             : isSilence
                                 ? "SILENCE / NO SPEECH DETECTED"
-                                : isAI
-                                    ? "AI / SPOOF VOICE DETECTED"
-                                    : isGenuine
-                                        ? "GENUINE HUMAN VOICE"
-                                        : "Awaiting audio input"}
-
+                                : isUncertain
+                                    ? "UNCERTAIN — GATHERING MORE SPEECH"
+                                    : isAI
+                                        ? "AI / SPOOF VOICE DETECTED"
+                                        : isGenuine
+                                            ? "GENUINE HUMAN VOICE"
+                                            : "Awaiting audio input"}
                     </h3>
 
                     <p>
-                        {isAnalyzing
-                            ? "DF-Arena 1B is analyzing the latest speech window."
+                        {isListening
+                            ? `Collecting voiced speech (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s required before first verdict).`
                             : isSilence
-                                ? "No speech was detected in the latest audio window. SecureVoiceBank is continuing to listen."
-                                : isAI
-                                    ? isConfidenceVisible()
-                                        ? `Peak AI probability: ${detectionResult.maximum_ai_probability}%.`
-                                        : "Synthetic voice characteristics detected."
-                                    : isGenuine
+                                ? "No speech detected yet. Speak naturally into the microphone."
+                                : isUncertain
+                                    ? detectionResult?.reason ||
+                                      "Score is near the decision boundary; continue speaking for a converged verdict."
+                                    : isAI
                                         ? isConfidenceVisible()
-                                            ? `Peak AI probability: ${detectionResult.maximum_ai_probability}%.`
-                                            : "Voice appears genuine based on the analyzed window."
-                                        : "Start live detection and speak normally."}
+                                            ? `Smoothed AI probability: ${detectionResult.ai_probability}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows).`
+                                            : "Synthetic voice characteristics detected."
+                                        : isGenuine
+                                            ? isConfidenceVisible()
+                                                ? `Smoothed AI probability: ${detectionResult.ai_probability}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows).`
+                                                : "Voice appears genuine based on smoothed speech windows."
+                                            : "Start live detection and speak normally."}
                     </p>
-
                 </div>
 
-
                 {/* SCORE */}
-
                 {detectionResult && isConfidenceVisible() && (
-
                     <div className="live-score">
-
-                        <strong>
-                            {
-                                detectionResult
-                                    .maximum_ai_probability
-                            }%
-                        </strong>
-
-                        <span>
-                            AI SCORE
-                        </span>
-
+                        <strong>{detectionResult.ai_probability}%</strong>
+                        <span>AI SCORE</span>
                     </div>
-
                 )}
-
             </div>
 
             {/* FORENSIC TIMELINE */}
-
             {detectionHistory.length > 0 && (
                 <div className="live-timeline-card">
-
                     <div className="timeline-header">
-
                         <div>
                             <span className="small-label">
                                 LIVE FORENSIC ANALYSIS
                             </span>
-
-                            <h3>
-                                Detection Timeline
-                            </h3>
+                            <h3>Detection Timeline</h3>
                         </div>
 
                         <span className="timeline-count">
                             {detectionHistory.length} WINDOWS
                         </span>
-
                     </div>
 
                     <div className="timeline-stats">
-
                         <div className="timeline-stat">
                             <span>WINDOWS</span>
                             <strong>{totalWindows}</strong>
                         </div>
-
                         <div className="timeline-stat">
                             <span>AI / SPOOF</span>
                             <strong>{aiWindows}</strong>
                         </div>
-
                         <div className="timeline-stat">
                             <span>GENUINE</span>
                             <strong>{genuineWindows}</strong>
                         </div>
-
                         <div className="timeline-stat">
                             <span>SILENCE</span>
                             <strong>{silenceWindows}</strong>
                         </div>
-
                     </div>
 
-                    <div
-                        className="timeline-track"
-                        ref={timelineRef}
-                    >
-
+                    <div className="timeline-track" ref={timelineRef}>
                         {detectionHistory.map((item) => (
-
                             <div
                                 key={item.window}
-                                className={`timeline-window ${item.status === "AI"
-                                    ? "timeline-ai"
-                                    : item.status === "GENUINE"
-                                        ? "timeline-genuine"
-                                        : "timeline-silence"
-                                    }`}
+                                className={`timeline-window ${
+                                    item.status === "AI"
+                                        ? "timeline-ai"
+                                        : item.status === "GENUINE"
+                                            ? "timeline-genuine"
+                                            : "timeline-silence"
+                                }`}
                                 title={
                                     item.status === "SILENCE"
                                         ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: Silence`
                                         : isConfidenceVisible()
-                                            ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status} (${item.aiProbability}%)`
+                                            ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status} (window ${item.aiProbability}%, smoothed ${item.aggregateAi}%)`
                                             : `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status}`
                                 }
                             >
-
                                 <div className="timeline-window-top">
-                                    <span>
-                                        {item.window}
-                                    </span>
-
-                                    {isConfidenceVisible() && (
-                                        item.status === "SILENCE" ? (
+                                    <span>{item.window}</span>
+                                    {isConfidenceVisible() &&
+                                        (item.status === "SILENCE" ? (
                                             <span>—</span>
                                         ) : (
-                                            <span>
-                                                {item.aiProbability}%
-                                            </span>
-                                        )
-                                    )}
+                                            <span>{item.aiProbability}%</span>
+                                        ))}
                                 </div>
 
                                 <div
@@ -1344,45 +936,35 @@ function LiveDetector({ embedded = false } = {}) {
                                             item.status === "SILENCE"
                                                 ? 0.35
                                                 : Math.max(
-                                                    0.35,
-                                                    item.aiProbability / 100
-                                                ),
+                                                      0.35,
+                                                      item.aiProbability / 100
+                                                  ),
                                     }}
                                 />
 
                                 <div className="timeline-window-time">
                                     {item.start.toFixed(1)}s
                                 </div>
-
                             </div>
-
                         ))}
-
                     </div>
 
-
                     <div className="timeline-legend">
-
                         <span>
                             <i className="legend-dot legend-human" />
                             Genuine
                         </span>
-
                         <span>
                             <i className="legend-dot legend-ai" />
                             AI / Spoof
                         </span>
-
                         <span>
                             <i className="legend-dot legend-silence" />
                             Silence
                         </span>
-
                     </div>
-
                 </div>
             )}
-
         </div>
     );
 }
