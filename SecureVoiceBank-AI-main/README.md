@@ -1,7 +1,7 @@
 # SecureVoiceBank-AI
 
 Real-time synthetic/cloned voice detection and live VoIP social-engineering defense platform.
-
+(https://huggingface.co/datasets/mueller91/In-The-Wild)
 ## Verified Features
 - **F1 — Audio File Upload Analysis (`POST /api/detect`)**: Supports WAV, MP3, MPEG, M4A, FLAC, OGG, AAC, and WebM (up to 20 MB) decoded in memory via unified PyAV/FFmpeg (`audio/loader.py`). Runs DC removal, single 16 kHz polyphase resample, Silero VAD, and frozen DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`) in overlapping `4.04 s` windows (`1.0 s` hop, no zero-padding) with calibrated EMA+median smoothing (`config/calibration.json`).
 - **F2 — Live Microphone Analysis (`WS /ws/live-detect`, fallback `POST /api/live-detect`)**: Captures raw multi-channel downmixed Float32 PCM via `AudioWorklet` (with `echoCancellation/noiseSuppression/autoGainControl: false`), streams losslessly over WebSocket into a bounded thread-safe ring buffer, runs the **exact same** preprocessing, Silero VAD, `4.04 s / 1.0 s` sliding windows, and calibrated hysteresis engine as uploads, displays `Listening...` until `3.0 s` of voiced speech accumulate, and saves a single converged session entry on stop.
