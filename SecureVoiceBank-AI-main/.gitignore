@@ -1,0 +1,66 @@
+# Environment files and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+
+# Python environments and caches
+.venv
+.venv/
+venv
+venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Model caches and local ASR/TTS models
+.cache/
+models_cache/
+vosk-model*/
+*.onnx
+*.safetensors
+*.bin
+
+# Test fixtures and generated audio
+tests/audio/
+demo_samples/
+demo_output/
+test-results/
+playwright-report/
+
+# Node build outputs and logs
+SecureVoiceBank-Demo/dist/
+*.log
+.DS_Store
+
+# Python cache
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# Node dependencies
+node_modules/
+
+# API keys and secrets
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+venv/
+.venv/
+
+# Temporary files
+*.log
+*.bak
+*.tmp
+
+# Model weights
+*.pt
+*.pth
+*.ckpt
+*.safetensors

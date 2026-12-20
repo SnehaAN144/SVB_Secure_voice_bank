@@ -1,0 +1,85 @@
+# SecureVoiceBank-AI
+
+Real-time synthetic/cloned voice detection and live VoIP social-engineering defense platform.
+
+## Verified Features
+- **F1 — Audio File Upload Analysis (`POST /api/detect`)**: Supports WAV, MP3, M4A, FLAC, OGG, and AAC (up to 20 MB). Runs Silero VAD + DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`) in non-overlapping 4.04s windows, returning mean & peak AI probability, per-window timeline, and auto-saved browser History & Analytics.
+- **F2 — Live Microphone Analysis (`POST /api/live-detect`)**: Captures raw PCM audio via `AudioWorklet` in 4-second windows, filters silence via Silero VAD, runs DF-Arena 1B, and saves a single session-level History entry on stop.
+- **F3 — Browser WebRTC VoIP Monitoring + CallShield (`WS /ws/{room_id}`, `WS /ws/callshield`)**:
+  - Two-way peer-to-peer WebRTC voice rooms with **Create Call**, **Copy Invite**, **Join Call**, and rejoin support.
+  - Explicit **Privacy & Consent Notice** before any audio or transcript leaves the device.
+  - Both participants monitor incoming remote audio with DF-Arena 1B (~every 4s) and CallShield live transcription + scam-risk scoring.
+  - Dev-only diagnostics panel (`import.meta.env.DEV`) displaying ICE/signaling states, remote track count, AudioContext state/sample rate, worklet non-silent RMS, produced/sent/answered/skipped windows, STT engine/reconnects, and AI provider latency/errors.
+
+## Verified Architecture & Ports
+- **Backend (FastAPI + Uvicorn):** `http://127.0.0.1:8000`
+  - `GET /api/health`
+  - `POST /api/detect`
+  - `POST /api/live-detect`
+  - `WS /ws/callshield` *(registered before `/ws/{room_id}`)*
+  - `WS /ws/{room_id}`
+- **Frontend (React 19 + Vite):** `http://127.0.0.1:5173`
+  - Vite proxies `/api` → `http://127.0.0.1:8000` and `/ws` → `ws://127.0.0.1:8000` (configured in `SecureVoiceBank-Demo/vite.config.js`).
+
+## Verified Environment (`miphi-AITPC-1`)
+- **OS:** Ubuntu 22.04 LTS (`Linux 6.8.0-138-generic x86_64`)
+- **GPU:** 2 × NVIDIA RTX 4000 Ada Generation (19.55 GB VRAM each); DF-Arena 1B runs on `cuda:0` (`torch 2.11.0+cu128`, CUDA `12.8`, ~4.54 GB peak VRAM).
+- **Python / Node / FFmpeg:** Python `3.11.18`, Node `v22.23.5`, npm `10.9.9`, FFmpeg `9.1` (from conda env `/home/user3/miniconda3/envs/securevoicebank-gpu/bin`).
+- **DF-Arena 1B Measured Latency (`cuda:0`):**
+  - Warmup (cold first GPU pass): `395.69 ms` (executed automatically during server startup)
+  - Steady-state per 4.04s window: `66.57 ms` mean (`63.81–67.47 ms`, RTF `0.0165×`)
+  - 3-minute two-way VoIP call (180s): `44/44` windows answered per peer, `0` windows skipped.
+
+## Configuration (`SecureVoiceBank-Backend/.env`)
+Copy `SecureVoiceBank-Backend/.env.example` to `SecureVoiceBank-Backend/.env` and configure:
+- `DEEPGRAM_API_KEY` — Deepgram Nova-3 live STT API key
+- `SCAM_AI_PROVIDER` — `groq` (recommended) or `gemini`
+- `GROQ_API_KEY` — Groq API key
+- `GROQ_MODEL` — Served Groq model ID (e.g. `openai/gpt-oss-20b`)
+- `GEMINI_API_KEY` / `GEMINI_MODEL` — Optional Gemini provider config
+- `VOSK_MODEL_PATH` — Optional path to local Vosk model directory (defaults to `models_cache/vosk-model-small-en-us-0.15`)
+
+*Never commit `.env` (git-ignored in `.gitignore`).*
+
+## Fallback Order
+1. **Speech-to-Text (STT):** Deepgram Nova-3 (`wss`, keepalive + automatic mid-call reconnect) → Local offline **Vosk** (`vosk-model-small-en-us-0.15`) with a visible degraded-mode banner in the UI.
+2. **Scam-Risk Analysis:** Configured cloud LLM (`GROQ` or `GEMINI`, prompt-injection hardened) → Deterministic negation-aware **Local Security Rules** (`ai/local_rules.py`) with a visible provider-warning banner on key error, timeout, HTTP 429, or malformed JSON.
+
+## Running Locally / Over SSH
+```bash
+# Start both backend (127.0.0.1:8000) and frontend (127.0.0.1:5173)
+/home/user3/SecureVoiceBank-AI/start_securevoicebank.sh start
+
+# Check status / health
+/home/user3/SecureVoiceBank-AI/start_securevoicebank.sh status
+
+# Restart or stop cleanly
+/home/user3/SecureVoiceBank-AI/start_securevoicebank.sh restart
+/home/user3/SecureVoiceBank-AI/start_securevoicebank.sh stop
+```
+
+To access from your local browser over SSH:
+```bash
+ssh -L 5173:127.0.0.1:5173 -L 8000:127.0.0.1:8000 user3@10.10.180.5
+```
+Then open `http://localhost:5173`.
+
+## Running Automated Verification Suites
+```bash
+# Production build check
+cd /home/user3/SecureVoiceBank-AI/SecureVoiceBank-Demo && npm run build
+
+# F1 (Upload API + Playwright UI), F2 (Live Mic Playwright), F3 (VoIP + CallShield Playwright)
+/home/user3/SecureVoiceBank-AI/.venv/bin/python /home/user3/SecureVoiceBank-AI/tests/test_f1_upload.py
+/home/user3/SecureVoiceBank-AI/.venv/bin/python /home/user3/SecureVoiceBank-AI/tests/test_f2_live.py
+/home/user3/SecureVoiceBank-AI/.venv/bin/python /home/user3/SecureVoiceBank-AI/tests/test_f3_voip_core.py
+/home/user3/SecureVoiceBank-AI/.venv/bin/python /home/user3/SecureVoiceBank-AI/tests/test_f3_fallbacks_drills.py
+/home/user3/SecureVoiceBank-AI/.venv/bin/python /home/user3/SecureVoiceBank-AI/tests/test_f3_3min_call.py
+```
+
+## Known Limitations
+- **Cross-network WebRTC / Symmetric NAT:** Currently configured with Google STUN (`stun:stun.l.google.com:19302`) only; cross-network calls behind strict corporate firewalls or symmetric NAT require adding a TURN server to `RTCPeerConnection` `iceServers`.
+- **Browser Hardware Mic/Speaker:** Automated verification used Chromium's fake audio capture device; physical microphone echo/gain and speaker playback require a quick manual check on the demo laptop.
+- **Vosk Offline Vocabulary:** The compact 40 MB English Vosk model (`vosk-model-small-en-us-0.15`) occasionally renders rare acronyms like `"OTP"` phonetically (`"ot"` / `"ot p"`); `ai/local_rules.py` accounts for common phonetic spellings, and Deepgram Nova-3 remains primary when online.
+- **Groq On-Demand Rate Limits:** Very long continuous speech calls may encounter Groq TPM rate limits; CallShield throttles repeated LLM calls (4s interval + 20-turn sliding window) and seamlessly falls back to local rules with a visible warning if 429 occurs.
+- **Browser Local Storage:** Account demo credentials and History/Analytics are stored locally in the browser's `localStorage` (not a multi-user backend database).
