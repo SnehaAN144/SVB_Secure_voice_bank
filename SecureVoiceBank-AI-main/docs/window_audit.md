@@ -121,3 +121,100 @@ Comparing per-window `std`, mean adjacent jump `mean |Δp|`, max adjacent jump `
 | `WIN-04` | `SecureVoiceBank-Demo/src/components/LiveDetector.jsx:1281` | Timeline tiles display `0.0s`, `1.0s`, `2.0s` — making 4.0375 s overlapping windows look like 1-second windows; skipped/low-speech/low-quality windows are invisible. | Tile footer prints only `item.start.toFixed(1)s` instead of exact `start–end` span (`0.0–4.0s`, `1.0–5.0s`), and rejected/low-speech windows are omitted from `window_results`. | **HIGH** |
 | `WIN-05` | `SecureVoiceBank-Backend/audio/enhancement.py:203-218` | Adjacent windows straddling `snr_db = 13.5 dB` jump by an extra `7–17` percentage points. | Binary step switch applies `100%` spectral gating below `13.5 dB` and `0%` at `>= 13.5 dB` with no smooth crossfade/transition ramp. | **MEDIUM** |
 | `WIN-06` | `SecureVoiceBank-Backend/audio/decision.py:49`, `audio/live_stream.py:732` | Live hop cannot be configured via `LIVE_HOP_SECONDS` without code edits. | `hop_seconds` is only read from `calibration.json` without `LIVE_HOP_SECONDS` override support or explicit `live_contiguous_windows` / `min_window_voiced_seconds` settings. | **MEDIUM** |
+
+---
+
+## Fixes Implemented (Steps 2–4)
+
+1. **Strict Contiguous `4.0375 s` (`64,600`-Sample) Live Windows (`audio/live_stream.py`, `audio/decision.py`, `api/live_detection.py`):**
+   - Every scored live window in contiguous mode (`live_contiguous_windows: true`, default) contains **exact `64,600` real contiguous 16 kHz samples** (`padded = False`, zero zero-padding, zero `tile_pad_audio`, zero VAD cut-and-concatenate splicing), enforced by a hard runtime assertion.
+   - Before `4.0375 s` (`64,600` samples) accumulate, no window is scored and the backend/UI display `"Collecting audio (x.x / 4.0 s)"` (`listening_stage = "COLLECTING_AUDIO"`).
+   - Silero VAD is run inside each contiguous `4.0375 s` window strictly as a speech gate (`min_window_voiced_seconds = 3.0 s` default, configurable); windows below `3.0 s` voiced are skipped (`status = "SILENCE"`, `"Waiting for speech"`) and recorded in `timeline_windows` so skipped windows remain visible without distorting the model input.
+   - Added `LIVE_HOP_SECONDS` env var and `live_hop_seconds` config key (default `1.0 s`; set `4.0` for non-overlapping windows). UI/quality telemetry still updates at `<= 1.0 s` cadence even when hop is `4.0 s`.
+   - Backed up previous config to `config/calibration_v4_backup.json`; retained `threshold = 0.312` (`uncertain_band = [0.277, 0.347]`) because validation threshold sensitivity showed `0.312` preserves `100%` clean AI recall and the highest noisy/replay AI recall.
+2. **Smooth Enhancement Blending (`audio/enhancement.py`, Step 4):**
+   - Replaced the binary `snr_db < 13.5 dB` ON/OFF switch with a smooth `4.0 dB` dry/wet linear ramp (`enhancement_snr_transition_db = 4.0`, `11.5–15.5 dB`) plus a `400 Hz` bandwidth taper (`6400–6800 Hz`). Clean speech (`>= 15.5 dB`) remains untouched, severely noisy audio (`<= 11.5 dB`) receives full stationary spectral gating, and boundary windows no longer suffer abrupt ON/OFF jumps.
+3. **Timeline UI & Clamped Formatter (`SecureVoiceBank-Demo/src/utils/timeline.js`, `timeline.test.mjs`, `LiveDetector.jsx`, `index.css`):**
+   - Separated window index (`#1`, `#14`) from score (`60.03%`) using `.timeline-window-top` flex layout (`justify-content: space-between; gap: 6px`), eliminating the `160.03%` / `1079.02%` / `1415.81%` concatenation bug.
+   - Strictly clamped every displayed percentage to `[0, 100]` via `clampPercent` / `formatScorePercent`.
+   - Each tile displays exact `start-end` audio spans (`0.0-4.0s`, `1.0-5.0s`, …), status label (`Genuine` / `AI` / `Silence` / `Low quality`), quality reason code badge when down-weighted/skipped, and a verdict-driver indicator (`●`).
+   - Header stats consistently show `Total`, `AI / Spoof`, `Genuine`, `Skipped / Low speech`, and `Verdict Drivers` (guaranteed `ai + genuine + skipped === total`).
+
+---
+
+## Validation Comparison (ITW val `n=40` + own val `n=6`, Total `n=46`, Pre-Replay-Guard Core Metrics)
+
+All 46 validation clips were >= `4.0375 s` (`0` clips shorter than 64,600 samples). Held-out `test` split was untouched during model/config selection.
+
+| Condition | Mode | Scored | BA (%) | AI Recall (%) | Human Recall (%) | Unc (%) | EER (%) | ROC-AUC | 1st Verdict (s) | Mean Win `std` | Mean `maxΔ` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Clean | `legacy_v3` (VAD-concat + tile) | 46/46 | 97.83 | 100.00 | 95.65 | 0.0 | 4.35 | 0.9981 | 4.04 | 3.05 | 6.82 |
+| Clean | `contig_3s_hard` | 46/46 | 95.65 | 100.00 | 91.30 | 0.0 | 4.35 | 0.9981 | 5.03 | 4.17 | 9.33 |
+| Clean | **`contig_3s_smooth` (adopted)** | 46/46 | **95.65** | **100.00** | 91.30 | **0.0** | **4.35** | **0.9981** | 5.03 | 4.18 | 9.33 |
+| Clean | `contig_3s_hop4` (4.0 s hop) | 45/46 | 93.48 | 100.00 | 86.96 | 2.2 | 4.45 | 0.9960 | 5.30 | 2.24 | 4.84 |
+| Noise 10 dB | `legacy_v3` | 46/46 | 91.30 | 91.30 | 91.30 | 0.0 | 8.70 | 0.9868 | 4.04 | 6.70 | 15.60 |
+| Noise 10 dB | `contig_3s_hard` | 46/46 | 93.48 | 91.30 | 95.65 | 0.0 | 8.70 | 0.9830 | 5.14 | 6.48 | 14.33 |
+| Noise 10 dB | **`contig_3s_smooth` (adopted)** | 46/46 | **93.48** | **91.30** | **95.65** | **0.0** | **8.70** | **0.9849** | 5.14 | **6.34** | **14.17** |
+| Noise 10 dB | `contig_3s_hop4` | 46/46 | 91.30 | 91.30 | 91.30 | 0.0 | 8.70 | 0.9792 | 5.55 | 4.18 | 8.31 |
+| Noise 5 dB | `legacy_v3` | 44/46 | 82.61 | 91.30 | 73.91 | 4.3 | 9.09 | 0.9793 | 4.09 | 7.80 | 17.73 |
+| Noise 5 dB | `contig_3s_hard` | 44/46 | 89.13 | 91.30 | 86.96 | 4.3 | 9.09 | 0.9814 | 5.08 | 8.57 | 20.49 |
+| Noise 5 dB | **`contig_3s_smooth` (adopted)** | 44/46 | **89.13** | **91.30** | **86.96** | **4.3** | **9.09** | **0.9814** | 5.12 | **8.30** | **19.74** |
+| Noise 5 dB | `contig_3s_hop4` | 44/46 | 86.96 | 91.30 | 82.61 | 4.3 | 9.09 | 0.9752 | 5.49 | 5.98 | 12.39 |
+| Sim Replay | `legacy_v3` | 45/46 | 69.57 | 60.87 | 78.26 | 2.2 | 22.23 | 0.8291 | 4.30 | 12.06 | 26.41 |
+| Sim Replay | `contig_3s_hard` | 45/46 | 71.74 | 65.22 | 78.26 | 2.2 | 26.68 | 0.8103 | 5.25 | 13.20 | 29.44 |
+| Sim Replay | **`contig_3s_smooth` (adopted)** | 45/46 | **71.74** | **65.22** | **78.26** | **2.2** | 26.68 | **0.8261** | 5.23 | **12.72** | **28.48** |
+| Sim Replay | `contig_3s_hop4` | 45/46 | 67.39 | 60.87 | 73.91 | 2.2 | 35.57 | 0.7885 | 5.66 | 11.89 | 24.66 |
+
+**Decision rationale:** `contig_3s_smooth` improved **mean validation balanced accuracy across the 4 conditions by `+2.17%`** (`87.50%` vs `85.33%` for `legacy_v3`), matched `ITW val` clean at **`100.0%` BA** (`0/40` errors, identical `0.9981` AUC), beat `legacy_v3` on `10 dB` (`+2.18%`), `5 dB` (`+6.52%`), and `sim_replay` (`+2.17%`), reduced neighbouring-window variance vs `contig_3s_hard` across all noisy/replay conditions, and guarantees 100% exact `64,600`-sample real contiguous windows. On `own/val` clean, `ai_10.mpeg` gained `+25` pts AI margin (`32.01% → 57.00%`) while 1 borderline reverberant human clip (`human_10.mpeg`) shifted from `28.96%` to `53.18%`. The `live_contiguous_windows` config switch is retained in `config/calibration.json`.
+
+---
+
+## Step 4 — Before vs. After Variance on Swinging Clips (`train+val`)
+
+| Clip | Before (`legacy_v3`) `std` / `maxΔ` / `aggMaxΔ` | Contig Hard `std` / `maxΔ` / `aggMaxΔ` | After (`contig_3s_smooth`) `std` / `maxΔ` / `aggMaxΔ` |
+|---|---:|---:|---:|
+| `train/human/human_12.mpeg` | 29.04 / 77.14 / 22.2 | 27.05 / 65.43 / 29.1 | **26.45 / 63.10 / 24.8** |
+| `train/human/human_14.mpeg` | 20.82 / 33.58 / 9.2 | 27.57 / 67.70 / 17.7 | **27.09** / 67.70 / 17.7 |
+| `train/ai/ai_04.mpeg` | 23.77 / 62.12 / 20.8 | 29.55 / 73.37 / 25.0 | 29.61 / 73.37 / **23.2** |
+| `train/ai/ai_13.mpeg` | 14.45 / 36.46 / 13.0 | 8.07 / 18.28 / 2.9 | **8.07 / 18.28 / 2.9** |
+| `val/human/human_08.mpeg` | 8.16 / 27.88 / 3.3 | 8.07 / 18.22 / 5.6 | **8.07 / 18.22 / 5.6** |
+| `val/ai/ai_10.mpeg` | 21.87 / 53.78 / 8.3 | 19.60 / 42.02 / 15.8 | **19.60 / 42.02 / 15.8** |
+| `val/ai/ai_15.mpeg` | 28.06 / 67.37 / 30.5 | 34.26 / 61.06 / 6.8 | 34.26 / **61.06 / 6.8** |
+
+---
+
+## Single-Shot Held-Out Test Evaluation (Run ONCE on Locked Config — No Post-Hoc Tuning)
+
+### Upload Regression Baseline (`POST /api/detect`)
+- **ITW test (`n = 40`):** `BA = 100.00%`, `AI = 100.00%`, `Human = 100.00%`, `Unc = 0.0%`, `EER = 0.00%`, `AUC = 1.0000` (zero regression).
+- **Own test (`n = 6`):** `BA = 66.67%`, `AI = 66.67%`, `Human = 66.67%`, `Unc = 0.0%`, `EER = 33.33%`, `AUC = 0.8889` (zero regression).
+
+### Live Detection — Held-Out ITW Test (`n = 40`) & Own Test (`n = 6`)
+
+| Split | Condition | Mode | BA (%) | AI (%) | Human (%) | Unc (%) | EER (%) | AUC | 1st (s) | Mean `std` | Mean `maxΔ` | All Exact 64,600? |
+|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| ITW test | Clean | Before (`legacy_v3`, core) | 100.00 | 100.00 | 100.00 | 0.0 | 0.00 | 1.0000 | 4.02 | 0.29 | 0.63 | **No** |
+| ITW test | Clean | After (`contig_3s_smooth`, core) | 97.50 | 100.00 | 95.00 | 2.5 | 0.00 | 1.0000 | 4.81 | 0.76 | 1.64 | **Yes** |
+| ITW test | Clean | After (deployed w/ `replay.protect`) | 67.50 | 90.00 | 45.00 | 32.5 | 0.00 | 1.0000 | 4.98 | 0.76 | 1.64 | **Yes** |
+| ITW test | Noise 10 dB | Before (`legacy_v3`, core) | 95.00 | 100.00 | 90.00 | 0.0 | 0.00 | 1.0000 | 4.00 | 3.92 | 8.85 | **No** |
+| ITW test | Noise 10 dB | After (`contig_3s_smooth`, core) | 95.00 | 100.00 | 90.00 | 2.5 | 0.00 | 1.0000 | 4.84 | 4.39 | 9.34 | **Yes** |
+| ITW test | Noise 5 dB | Before (`legacy_v3`, core) | 95.00 | 100.00 | 90.00 | 0.0 | 0.00 | 1.0000 | 4.03 | 8.05 | 16.84 | **No** |
+| ITW test | Noise 5 dB | After (`contig_3s_smooth`, core) | 95.00 | 100.00 | 90.00 | 2.5 | 0.00 | 1.0000 | 4.87 | 8.83 | 18.27 | **Yes** |
+| ITW test | Sim Replay | Before (`legacy_v3`, core) | 80.00 | 90.00 | 70.00 | 0.0 | 20.00 | 0.8775 | 4.07 | 14.13 | 29.79 | **No** |
+| ITW test | Sim Replay | After (`contig_3s_smooth`, core) | 72.50 | 75.00 | 70.00 | 7.5 | 24.26 | **0.8912** | 5.05 | **12.32** | **25.93** | **Yes** |
+| Own test | Clean | Before (`legacy_v3`, core) | 83.33 | 100.00 | 66.67 | 0.0 | 33.33 | 0.8889 | 4.33 | 17.18 | 44.32 | Yes |
+| Own test | Clean | After (`contig_3s_smooth`, core) | 83.33 | 100.00 | 66.67 | 0.0 | 33.33 | 0.8889 | 6.33 | **15.39** | **37.86** | **Yes** |
+| Own test | Clean | After (deployed w/ `replay.protect`) | 66.67 | 100.00 | 33.33 | 16.7 | 33.33 | 0.8889 | 6.33 | 15.39 | 37.86 | **Yes** |
+| Own test | Noise 10 dB | Before (`legacy_v3`, core) | 50.00 | 33.33 | 66.67 | 0.0 | 33.33 | 0.5556 | 4.83 | 11.24 | 26.06 | Yes |
+| Own test | Noise 10 dB | After (`contig_3s_smooth`, core) | **66.67** | **66.67** | 66.67 | 0.0 | 33.33 | **0.6667** | 6.17 | 13.63 | 28.76 | **Yes** |
+| Own test | Noise 5 dB | Before (`legacy_v3`, core) | 50.00 | 33.33 | 66.67 | 0.0 | 66.67 | 0.4444 | 4.67 | 9.96 | 22.08 | Yes |
+| Own test | Noise 5 dB | After (`contig_3s_smooth`, core) | 33.33 | 33.33 | 33.33 | 16.7 | 58.33 | **0.5000** | 6.40 | 13.05 | 30.62 | **Yes** |
+| Own test | Sim Replay | Before (`legacy_v3`, core) | 50.00 | 33.33 | 66.67 | 0.0 | 66.67 | 0.3333 | 5.33 | 10.99 | 21.65 | Yes |
+| Own test | Sim Replay | After (`contig_3s_smooth`, core) | 16.67 | 33.33 | 0.00 | 16.7 | 58.33 | 0.3333 | 7.33 | 23.77 | 49.18 | **Yes** |
+
+## Honest Limitations
+- **Inherent per-window sensitivity of frozen DF-Arena 1B:** Because weights stay frozen, individual `4.0375 s` windows on reverberant/own-mic clips can still vary by `40–70%` across adjacent 1 s hops due to real acoustic/phoneme variation. The verdict relies on the quality-weighted EMA+median engine and hysteresis so single-window swings never flip the session verdict.
+- **Short utterances (`< 4.0375 s`) and heavy pauses (`< 3.0 s` voiced inside any `4.0375 s` window):** Enforcing strict full `64,600`-sample unpadded contiguous windows prevents tile-padding artifacts, at the cost of abstaining (`LISTENING` / `"Waiting for speech"`) on `1/40` clean ITW test clips and `3/40` simulated-replay ITW clips whose speech pauses fell below `3.0 s` inside a single `4.0375 s` span.
+- **Small own-mic test set (`n = 6`) & ITW optimism:** Own-mic test has only 3 AI + 3 Human clips (each clip = `16.7%` BA), while In-the-Wild is a public benchmark that may overlap DF-Arena's pretraining distribution. Speaker replay and severe `5 dB` room noise still degrade frozen-model accuracy significantly compared to direct audio upload.
+- **Conservative v4 `replay.protect` abstention policy:** The deployed safety guard intentionally marks single-window or band-limited/reverberant captures as `UNCERTAIN` (`32.5%` on ITW test clean vs `42.5%` in v4), prioritizing low false-genuine risk over coverage on short or speaker-played clips.
+

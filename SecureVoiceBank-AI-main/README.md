@@ -4,7 +4,16 @@ Real-time synthetic/cloned voice detection and live VoIP social-engineering defe
 (https://huggingface.co/datasets/mueller91/In-The-Wild)
 ## Verified Features
 - **F1 — Audio File Upload Analysis (`POST /api/detect`)**: Supports WAV, MP3, MPEG, M4A, FLAC, OGG, AAC, and WebM (up to 20 MB) decoded in memory via unified PyAV/FFmpeg (`audio/loader.py`). Runs DC removal, single 16 kHz polyphase resample, Silero VAD, and frozen DF-Arena 1B (`Speech-Arena-2025/DF_Arena_1B_V_1`) in overlapping `4.04 s` windows (`1.0 s` hop, no zero-padding) with calibrated EMA+median smoothing (`config/calibration.json`).
-- **F2 — Live Microphone Analysis (`WS /ws/live-detect`, fallback `POST /api/live-detect`)**: Captures raw multi-channel downmixed Float32 PCM via `AudioWorklet` (with `echoCancellation/noiseSuppression/autoGainControl: false`), streams losslessly over WebSocket into a bounded thread-safe ring buffer, runs the **exact same** preprocessing, Silero VAD, `4.04 s / 1.0 s` sliding windows, and calibrated hysteresis engine as uploads, displays `Listening...` until `3.0 s` of voiced speech accumulate, and saves a single converged session entry on stop.
+- **F2 — Live Microphone Analysis (`WS /ws/live-detect`, fallback `POST /api/live-detect`)**: Captures raw multi-channel downmixed Float32 PCM via `AudioWorklet` (with `echoCancellation/noiseSuppression/autoGainControl: false`), streams losslessly over WebSocket into a bounded thread-safe ring buffer, resamples once to `16 kHz`, and scores **only full contiguous `4.0375 s` (`64,600`-sample) windows** with zero padding, zero tiling, and zero VAD cut-and-concatenate splicing. Silero VAD gates each window (`>= 3.0 s` voiced speech required; low-speech windows are skipped as `"Waiting for speech"`), `"Collecting audio (x.x / 4.0 s)"` is shown until the first full window arrives, and verdicts follow the quality-weighted smoothed score (`EMA + median + hysteresis`).
+
+## Live Window Size & Hop Configuration (`LIVE_HOP_SECONDS`)
+Every model inference in live mode uses a full contiguous **`4.0375 s` (`64,600` samples @ `16 kHz`)** slice of real audio (`live_contiguous_windows: true` in `SecureVoiceBank-Backend/config/calibration.json`):
+- **No partial windows, zero-padding, or tiling:** Until `4.0375 s` of real audio accumulate, the UI shows `Collecting audio (x.x / 4.0 s)` and never scores a padded preview.
+- **Contiguous speech gating:** Silero VAD only checks whether each `4.0375 s` window contains at least `min_window_voiced_seconds` (`3.0 s` default) of voiced speech; it never splices non-contiguous speech chunks together for DF-Arena 1B. Windows below `3.0 s` voiced are skipped and shown as `Silence` (`Waiting for speech`).
+- **Configurable hop (`LIVE_HOP_SECONDS` env var or `live_hop_seconds` in `config/calibration.json`, default `1.0 s`):**
+  - **`1.0 s` hop (default, 75% overlap):** Updates the timeline and smoothed verdict every `1.0 s` (`0.0-4.0s`, `1.0-5.0s`, `2.0-6.0s`, …), yielding faster first-verdict convergence (`~5.0 s`) and higher validation accuracy on noisy/replay audio (`+2.2%` to `+4.4%` BA over `4.0 s` hop) because overlapping windows give the temporal median more samples.
+  - **`4.0 s` hop (`$env:LIVE_HOP_SECONDS = '4.0'`, non-overlapping):** Produces independent non-overlapping windows (`0.0-4.0s`, `4.0-8.0s`, `8.0-12.0s`, …) with ~4× less GPU work and lower visual tile density, at the trade-off of updating only once every `4.0 s` and slightly slower convergence.
+- **Full audit & validation evidence:** See `docs/window_audit.md`.
 - **F3 — Browser WebRTC VoIP Monitoring + CallShield (`WS /ws/{room_id}`, `WS /ws/callshield`)**:
   - Two-way peer-to-peer WebRTC voice rooms with **Create Call**, **Copy Invite**, **Join Call**, and rejoin support.
   - Explicit **Privacy & Consent Notice** before any audio or transcript leaves the device.
@@ -47,11 +56,12 @@ $env:TRANSFORMERS_OFFLINE = '1'
 # 3. Evaluate held-out ITW test & own test ONCE using locked config/calibration.json (writes docs/mic_eval.md)
 & 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/eval_mic_test.py
 
-# 4. Run capture-quality unit tests + pipeline unit tests + 12-minute continuous stress test
-& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m unittest tests/test_capture_quality_unit.py tests/test_live_pipeline_unit.py -v
+# 4. Run 64,600-sample window integrity + capture-quality + pipeline unit tests + 12-minute stress test
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m unittest tests/test_live_window_integrity.py tests/test_capture_quality_unit.py tests/test_live_pipeline_unit.py -v
 
-# 5. Run real-model Upload vs. Live WebSocket parity & reliability integration tests
-& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m unittest tests/test_live_integration_parity.py -v
+# 5. Run real-model Upload vs. Live WebSocket parity, trace, and frontend timeline formatter tests
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m unittest tests/test_live_integration_parity.py tests/test_mic_trace.py -v
+node --test SecureVoiceBank-Demo/src/utils/timeline.test.mjs
 
 # 5. Start backend and frontend locally on Windows
 Set-Location SecureVoiceBank-Backend
