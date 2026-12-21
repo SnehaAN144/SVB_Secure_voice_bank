@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="162" height="24" role="img" aria-label="Status Experimental">
+  <title>Status Experimental</title>
+  <rect width="162" height="24" rx="5" fill="#25344B"/>
+  <path fill="#846004" d="M60 0h97q5 0 5 5v14q0 5-5 5h-97z"/>
+  <g fill="white" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">
+    <text x="30" y="16">Status</text>
+    <text x="111" y="16">Experimental</text>
+  </g>
+</svg>

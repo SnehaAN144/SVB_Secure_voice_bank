@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="111" height="24" role="img" aria-label="PyTorch 2.11">
+  <title>PyTorch 2.11</title>
+  <rect width="111" height="24" rx="5" fill="#25344B"/>
+  <path fill="#AB4021" d="M68 0h38q5 0 5 5v14q0 5-5 5h-38z"/>
+  <g fill="white" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">
+    <text x="34" y="16">PyTorch</text>
+    <text x="89.5" y="16">2.11</text>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="69" height="24" role="img" aria-label="Vite 7">
+  <title>Vite 7</title>
+  <rect width="69" height="24" rx="5" fill="#25344B"/>
+  <path fill="#6843AD" d="M44 0h20q5 0 5 5v14q0 5-5 5h-20z"/>
+  <g fill="white" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">
+    <text x="22" y="16">Vite</text>
+    <text x="56.5" y="16">7</text>
+  </g>
+</svg>

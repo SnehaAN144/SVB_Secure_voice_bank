@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="87" height="24" role="img" aria-label="React 19">
+  <title>React 19</title>
+  <rect width="87" height="24" rx="5" fill="#25344B"/>
+  <path fill="#12618A" d="M54 0h28q5 0 5 5v14q0 5-5 5h-28z"/>
+  <g fill="white" text-anchor="middle" font-family="Segoe UI,Arial,sans-serif" font-size="12" font-weight="600">
+    <text x="27" y="16">React</text>
+    <text x="70.5" y="16">19</text>
+  </g>
+</svg>
