@@ -18,6 +18,14 @@ import {
     saveNoiseFloorDbfs,
     formatMicrophoneError,
 } from "../utils/microphone";
+import {
+    clampPercent,
+    computeTimelineStats,
+    formatCollectingMessage,
+    formatScorePercent,
+    mapWindowToTile,
+    MODEL_WINDOW_SECONDS,
+} from "../utils/timeline";
 import pcmWorkletUrl from "../pcm-recorder-worklet.js?url";
 import {
     Mic,
@@ -104,8 +112,12 @@ function LiveDetector({ embedded = false } = {}) {
     const [voiceStatus, setVoiceStatus] = useState("standby"); // standby | listening | uncertain | speech | silence
     const [voicedSeconds, setVoicedSeconds] = useState(0);
     const [minVoicedSeconds, setMinVoicedSeconds] = useState(3.0);
+    const [collectedSeconds, setCollectedSeconds] = useState(0);
+    const [requiredSeconds, setRequiredSeconds] = useState(MODEL_WINDOW_SECONDS);
+    const [liveHopSeconds, setLiveHopSeconds] = useState(1.0);
+    const [listeningStage, setListeningStage] = useState("COLLECTING_AUDIO");
     const [liveQuality, setLiveQuality] = useState(null);
-    const [transportStats, setTransportStats] = useState({ frames_received: 0, frames_dropped: 0, rejected_windows: 0 });
+    const [transportStats, setTransportStats] = useState({ frames_received: 0, frames_dropped: 0, rejected_windows: 0, skipped_speech_windows: 0 });
     const [listeningReason, setListeningReason] = useState(null);
 
     const streamRef = useRef(null);
@@ -314,6 +326,9 @@ function LiveDetector({ embedded = false } = {}) {
         const genuineWindows = speechWindows.filter(
             (w) => w.status === "GENUINE"
         ).length;
+        const silenceWindows = windows.filter(
+            (w) => w.status === "SILENCE" || w.status === "LOW_QUALITY"
+        ).length;
 
         if (isHistoryAutoSaveEnabled()) {
             saveHistory({
@@ -321,20 +336,20 @@ function LiveDetector({ embedded = false } = {}) {
                 verdict: det.verdict,
                 reason: det.reason,
                 label: det.label,
-                confidence: Number(Number(det.confidence || 0).toFixed(2)),
-                averageAi: Number(Number(det.ai_probability || 0).toFixed(2)),
+                confidence: Number((clampPercent(det.confidence) ?? 0).toFixed(2)),
+                averageAi: Number((clampPercent(det.ai_probability) ?? 0).toFixed(2)),
                 genuineProbability: Number(
-                    Number(det.genuine_probability || 0).toFixed(2)
+                    (clampPercent(det.genuine_probability) ?? 0).toFixed(2)
                 ),
                 peakAi: Number(
-                    Number(det.maximum_ai_probability || det.ai_probability || 0).toFixed(2)
+                    (clampPercent(det.maximum_ai_probability ?? det.ai_probability) ?? 0).toFixed(2)
                 ),
                 windowsAnalyzed: Number(det.windows_analyzed || speechWindows.length),
                 speechWindows: Number(det.windows_analyzed || speechWindows.length),
                 aiWindows,
                 genuineWindows,
-                silenceWindows: 0,
-                threshold: Number(det.threshold || 32.5),
+                silenceWindows,
+                threshold: Number((clampPercent(det.threshold) ?? 31.2).toFixed(2)),
                 duration: Number(duration.toFixed(1)),
                 model: det.model || "DF-Arena 1B",
             });
@@ -361,24 +376,37 @@ function LiveDetector({ embedded = false } = {}) {
         }
 
         setVoicedSeconds(Number(data.voiced_seconds || det.voiced_seconds || 0));
+        setCollectedSeconds(
+            Number(data.collected_seconds ?? det.collected_seconds ?? data.total_stream_seconds ?? 0)
+        );
+        if (data.required_seconds || det.required_seconds || det.window_seconds) {
+            setRequiredSeconds(Number(data.required_seconds || det.required_seconds || det.window_seconds));
+        }
+        if (det.hop_seconds) {
+            setLiveHopSeconds(Number(det.hop_seconds));
+        }
         if (det.min_voiced_seconds) {
             setMinVoicedSeconds(Number(det.min_voiced_seconds));
         }
 
-        const state = String(data.state || det.label || "LISTENING").toUpperCase();
+        const stage = String(
+            data.listening_stage || det.listening_stage || "COLLECTING_AUDIO"
+        ).toUpperCase();
+        setListeningStage(stage);
 
-        if (Array.isArray(det.window_results) && det.window_results.length > 0) {
-            const mapped = det.window_results.map((w) => ({
-                window: w.window,
-                start: Number(w.start || 0),
-                end: Number(w.end || 0),
-                status: w.ai_probability >= Number(det.threshold || 32.5) ? "AI" : "GENUINE",
-                aiProbability: Number(w.ai_probability || 0),
-                aggregateAi: Number(w.aggregate_ai_probability ?? det.ai_probability ?? 0),
-                qualityScore: w.quality_score,
-                qualityReason: w.quality_reason,
-                snrDb: w.snr_db,
-            }));
+        const state = String(data.state || det.label || "LISTENING").toUpperCase();
+        const rawTimeline =
+            Array.isArray(det.timeline_windows) && det.timeline_windows.length > 0
+                ? det.timeline_windows
+                : Array.isArray(det.window_results)
+                    ? det.window_results
+                    : [];
+
+        if (rawTimeline.length > 0) {
+            const thresholdPct = clampPercent(det.threshold) ?? 31.2;
+            const mapped = rawTimeline.map((w, idx) =>
+                mapWindowToTile(w, thresholdPct, idx + 1)
+            );
             latestHistoryRef.current = mapped;
             setDetectionHistory(mapped);
         }
@@ -386,7 +414,9 @@ function LiveDetector({ embedded = false } = {}) {
         if (state === "LISTENING") {
             setIsAnalyzing(false);
             setListeningReason(det.reason || data.quality?.user_message || null);
-            if (!data.speech_detected && Number(data.total_stream_seconds || 0) >= 4.0) {
+            if (stage === "WAITING_FOR_SPEECH") {
+                setVoiceStatus("silence");
+            } else if (!data.speech_detected && Number(data.total_stream_seconds || 0) >= MODEL_WINDOW_SECONDS) {
                 setVoiceStatus("silence");
             } else {
                 setVoiceStatus("listening");
@@ -481,6 +511,12 @@ function LiveDetector({ embedded = false } = {}) {
                 if (msg.type === "ready" || msg.type === "configured") {
                     if (msg.min_voiced_seconds) {
                         setMinVoicedSeconds(Number(msg.min_voiced_seconds));
+                    }
+                    if (msg.window_seconds) {
+                        setRequiredSeconds(Number(msg.window_seconds));
+                    }
+                    if (msg.hop_seconds) {
+                        setLiveHopSeconds(Number(msg.hop_seconds));
                     }
                     if (msg.browser_dsp && typeof msg.browser_dsp === "object") {
                         expectedDspRef.current = msg.browser_dsp;
@@ -739,8 +775,10 @@ function LiveDetector({ embedded = false } = {}) {
             setDetectionHistory([]);
             setLiveQuality(null);
             setListeningReason(null);
-            setTransportStats({ frames_received: 0, frames_dropped: 0, rejected_windows: 0 });
+            setTransportStats({ frames_received: 0, frames_dropped: 0, rejected_windows: 0, skipped_speech_windows: 0 });
             setVoicedSeconds(0);
+            setCollectedSeconds(0);
+            setListeningStage("COLLECTING_AUDIO");
             setVoiceStatus("listening");
             setIsAnalyzing(false);
 
@@ -859,10 +897,18 @@ function LiveDetector({ embedded = false } = {}) {
     // --------------------------------------------------
 
     const meterPercent = dbfsToMeterPercent(levelDbfs);
-    const listeningPercent = Math.min(
+    const collectPercent = Math.min(
         100,
-        Math.round((voicedSeconds / Math.max(minVoicedSeconds, 0.1)) * 100)
+        Math.max(0, Math.round((collectedSeconds / Math.max(requiredSeconds, 0.1)) * 100))
     );
+    const listeningPercent =
+        listeningStage === "COLLECTING_AUDIO"
+            ? collectPercent
+            : Math.min(
+                  100,
+                  Math.max(0, Math.round((voicedSeconds / Math.max(minVoicedSeconds, 0.1)) * 100))
+              );
+    const collectingLabel = formatCollectingMessage(collectedSeconds, requiredSeconds);
 
     const isAI = detectionResult?.verdict === "AI";
     const isGenuine = detectionResult?.verdict === "GENUINE";
@@ -880,14 +926,11 @@ function LiveDetector({ embedded = false } = {}) {
                 ? "bad"
                 : "warn";
 
-    const totalWindows = detectionHistory.length;
-    const aiWindows = detectionHistory.filter((item) => item.status === "AI").length;
-    const genuineWindows = detectionHistory.filter(
-        (item) => item.status === "GENUINE"
-    ).length;
-    const silenceWindows = detectionHistory.filter(
-        (item) => item.status === "SILENCE"
-    ).length;
+    const timelineStats = computeTimelineStats(detectionHistory);
+    const totalWindows = timelineStats.total;
+    const aiWindows = timelineStats.ai;
+    const genuineWindows = timelineStats.genuine;
+    const skippedWindows = timelineStats.skipped;
 
     return (
         <div className="live-detector">
@@ -1026,8 +1069,14 @@ function LiveDetector({ embedded = false } = {}) {
                     <h2>
                         {isRecording
                             ? isListening
-                                ? `Listening... (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s speech)`
-                                : "Listening to microphone"
+                                ? listeningStage === "COLLECTING_AUDIO"
+                                    ? collectingLabel
+                                    : listeningStage === "WAITING_FOR_SPEECH"
+                                        ? "Waiting for speech"
+                                        : `Listening... (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s speech)`
+                                : isSilence
+                                    ? "Waiting for speech"
+                                    : "Listening to microphone"
                             : "Microphone ready"}
                     </h2>
 
@@ -1061,7 +1110,7 @@ function LiveDetector({ embedded = false } = {}) {
                     {liveQuality && (
                         <div className="live-quality-strip" data-testid="live-quality-panel">
                             <span className={`quality-pill quality-${qualityTone}`} data-testid="quality-reason-badge">
-                                {qualityBadgeLabel} · {liveQuality.quality_percent}%
+                                {qualityBadgeLabel} · {formatScorePercent(liveQuality.quality_percent, 1)}
                             </span>
                             <span>SNR: <strong>{liveQuality.snr_db} dB</strong></span>
                             <span>Noise: <strong>{liveQuality.noise_floor_dbfs} dBFS</strong></span>
@@ -1163,13 +1212,17 @@ function LiveDetector({ embedded = false } = {}) {
 
                     <h3>
                         {isListening
-                            ? liveQuality && !liveQuality.passed_gate && qualityCode !== "NO_SPEECH"
-                                ? `Listening... (${qualityBadgeLabel})`
-                                : `Listening... (${listeningPercent}%)`
+                            ? listeningStage === "COLLECTING_AUDIO"
+                                ? collectingLabel
+                                : listeningStage === "WAITING_FOR_SPEECH"
+                                    ? "Waiting for speech"
+                                    : liveQuality && !liveQuality.passed_gate && qualityCode !== "NO_SPEECH"
+                                        ? `Listening... (${qualityBadgeLabel})`
+                                        : `Listening... (${listeningPercent}%)`
                             : isSilence
                                 ? liveQuality && qualityCode !== "NO_SPEECH" && qualityCode !== "OK"
                                     ? `Listening... (${qualityBadgeLabel})`
-                                    : "SILENCE / NO SPEECH DETECTED"
+                                    : "Waiting for speech"
                                 : isUncertain
                                     ? "UNCERTAIN — GATHERING CLEANER SPEECH"
                                     : isAI
@@ -1182,20 +1235,23 @@ function LiveDetector({ embedded = false } = {}) {
                     <p>
                         {isListening
                             ? listeningReason ||
-                              `Collecting clean voiced speech (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s required before first verdict).`
+                              (listeningStage === "COLLECTING_AUDIO"
+                                  ? `${collectingLabel} — waiting for a full 4.04 s contiguous window before scoring.`
+                                  : `Waiting for speech (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s voiced speech required).`)
                             : isSilence
-                                ? liveQuality?.user_message ||
-                                  "No speech detected yet. Speak naturally into the microphone."
+                                ? listeningReason ||
+                                  liveQuality?.user_message ||
+                                  "Waiting for speech — speak naturally into the microphone."
                                 : isUncertain
                                     ? detectionResult?.reason ||
                                       "Score is near the decision boundary; continue speaking for a converged verdict."
                                     : isAI
                                         ? isConfidenceVisible()
-                                            ? `Smoothed AI probability: ${detectionResult.ai_probability}% · Confidence: ${detectionResult.confidence}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows${qualityCode !== "OK" ? `, capture: ${qualityBadgeLabel}` : ""}).`
+                                            ? `Smoothed AI probability: ${formatScorePercent(detectionResult.ai_probability, 2)} · Confidence: ${formatScorePercent(detectionResult.confidence, 2)} (threshold ${formatScorePercent(detectionResult.threshold, 1)}, ${detectionResult.windows_analyzed} scored windows${qualityCode !== "OK" ? `, capture: ${qualityBadgeLabel}` : ""}).`
                                             : "Synthetic voice characteristics detected."
                                         : isGenuine
                                             ? isConfidenceVisible()
-                                                ? `Smoothed AI probability: ${detectionResult.ai_probability}% · Confidence: ${detectionResult.confidence}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows${qualityCode !== "OK" ? `, capture: ${qualityBadgeLabel}` : ""}).`
+                                                ? `Smoothed AI probability: ${formatScorePercent(detectionResult.ai_probability, 2)} · Confidence: ${formatScorePercent(detectionResult.confidence, 2)} (threshold ${formatScorePercent(detectionResult.threshold, 1)}, ${detectionResult.windows_analyzed} scored windows${qualityCode !== "OK" ? `, capture: ${qualityBadgeLabel}` : ""}).`
                                                 : "Voice appears genuine based on smoothed speech windows."
                                             : "Start live detection and speak normally."}
                     </p>
@@ -1207,7 +1263,7 @@ function LiveDetector({ embedded = false } = {}) {
                 {/* SCORE */}
                 {detectionResult && isConfidenceVisible() && (
                     <div className="live-score">
-                        <strong>{detectionResult.ai_probability}%</strong>
+                        <strong>{formatScorePercent(detectionResult.ai_probability, 2)}</strong>
                         <span>AI SCORE</span>
                     </div>
                 )}
@@ -1219,22 +1275,19 @@ function LiveDetector({ embedded = false } = {}) {
                     <div className="timeline-header">
                         <div>
                             <span className="small-label">
-                                LIVE FORENSIC ANALYSIS
+                                LIVE FORENSIC ANALYSIS · FULL {requiredSeconds.toFixed(2)}S WINDOWS ({liveHopSeconds.toFixed(1)}S HOP)
                             </span>
                             <h3>Detection Timeline</h3>
                         </div>
 
                         <span className="timeline-count">
-                            {detectionHistory.length} WINDOWS
-                            {transportStats.rejected_windows > 0
-                                ? ` · ${transportStats.rejected_windows} GATED`
-                                : ""}
+                            {totalWindows} WINDOWS · DRIVERS: {timelineStats.verdictDriverSummary}
                         </span>
                     </div>
 
                     <div className="timeline-stats">
                         <div className="timeline-stat">
-                            <span>WINDOWS</span>
+                            <span>TOTAL WINDOWS</span>
                             <strong>{totalWindows}</strong>
                         </div>
                         <div className="timeline-stat">
@@ -1246,55 +1299,73 @@ function LiveDetector({ embedded = false } = {}) {
                             <strong>{genuineWindows}</strong>
                         </div>
                         <div className="timeline-stat">
-                            <span>SILENCE</span>
-                            <strong>{silenceWindows}</strong>
+                            <span>SKIPPED / LOW SPEECH</span>
+                            <strong>{skippedWindows}</strong>
+                        </div>
+                        <div className="timeline-stat">
+                            <span>VERDICT DRIVERS</span>
+                            <strong>{timelineStats.verdictDriverSummary}</strong>
                         </div>
                     </div>
 
                     <div className="timeline-track" ref={timelineRef}>
                         {detectionHistory.map((item) => (
                             <div
-                                key={item.window}
+                                key={`${item.windowNumber}-${item.spanLabel}`}
                                 className={`timeline-window ${
                                     item.status === "AI"
                                         ? "timeline-ai"
                                         : item.status === "GENUINE"
                                             ? "timeline-genuine"
-                                            : "timeline-silence"
-                                }`}
+                                            : item.status === "LOW_QUALITY"
+                                                ? "timeline-low-quality"
+                                                : "timeline-silence"
+                                } ${item.contributedToVerdict ? "timeline-driver" : "timeline-skipped"}`}
                                 title={
-                                    item.status === "SILENCE"
-                                        ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: Silence`
+                                    item.status === "SILENCE" || item.status === "LOW_QUALITY"
+                                        ? `${item.windowLabel} (${item.spanLabel}): ${item.statusLabel}${item.reasonBadge ? ` (${item.reasonBadge})` : ""} — skipped from verdict`
                                         : isConfidenceVisible()
-                                            ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status} (window ${item.aiProbability}%, smoothed ${item.aggregateAi}%, quality ${item.qualityScore ?? 100}%, SNR ${item.snrDb ?? "—"} dB)`
-                                            : `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status}`
+                                            ? `${item.windowLabel} (${item.spanLabel}): ${item.statusLabel} · score ${item.scoreLabel}, smoothed ${formatScorePercent(item.aggregateScore, 2)}, quality ${formatScorePercent(item.qualityScore, 1)}, SNR ${item.snrDb ?? "—"} dB${item.reasonBadge ? ` [${item.reasonBadge}]` : ""}${item.contributedToVerdict ? " · drove smoothed verdict" : ""}`
+                                            : `${item.windowLabel} (${item.spanLabel}): ${item.statusLabel}`
                                 }
                             >
                                 <div className="timeline-window-top">
-                                    <span>{item.window}</span>
-                                    {isConfidenceVisible() &&
-                                        (item.status === "SILENCE" ? (
-                                            <span>—</span>
-                                        ) : (
-                                            <span>{item.aiProbability}%</span>
-                                        ))}
+                                    <span className="timeline-window-num">{item.windowLabel}</span>
+                                    {isConfidenceVisible() && (
+                                        <span className="timeline-window-score">{item.scoreLabel}</span>
+                                    )}
                                 </div>
+
+                                <div className="timeline-window-status">
+                                    <span className="timeline-window-label">{item.statusLabel}</span>
+                                    {item.contributedToVerdict && (
+                                        <span
+                                            className="timeline-driver-indicator"
+                                            title="Included in smoothed verdict"
+                                        >
+                                            ●
+                                        </span>
+                                    )}
+                                </div>
+
+                                {item.reasonBadge && (
+                                    <div className="timeline-reason-badge" title={`Quality reason: ${item.reasonBadge}`}>
+                                        {item.reasonBadge}
+                                    </div>
+                                )}
 
                                 <div
                                     className="timeline-window-bar"
                                     style={{
                                         opacity:
-                                            item.status === "SILENCE"
-                                                ? 0.35
-                                                : Math.max(
-                                                      0.35,
-                                                      item.aiProbability / 100
-                                                  ),
+                                            item.clampedScore === null
+                                                ? 0.3
+                                                : Math.max(0.35, item.clampedScore / 100),
                                     }}
                                 />
 
                                 <div className="timeline-window-time">
-                                    {item.start.toFixed(1)}s
+                                    {item.spanLabel}
                                 </div>
                             </div>
                         ))}
@@ -1312,6 +1383,13 @@ function LiveDetector({ embedded = false } = {}) {
                         <span>
                             <i className="legend-dot legend-silence" />
                             Silence
+                        </span>
+                        <span>
+                            <i className="legend-dot legend-low-quality" />
+                            Low quality
+                        </span>
+                        <span>
+                            <strong className="timeline-driver-indicator">●</strong> Drove smoothed verdict
                         </span>
                     </div>
                 </div>

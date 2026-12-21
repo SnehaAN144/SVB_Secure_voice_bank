@@ -1238,7 +1238,7 @@ a:focus-visible {
 
 .timeline-stats {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 14px;
 }
@@ -1258,6 +1258,7 @@ a:focus-visible {
 .timeline-stat strong {
     display: block;
     margin-top: 4px;
+    font-size: 14px;
 }
 
 .timeline-track {
@@ -1268,11 +1269,15 @@ a:focus-visible {
 }
 
 .live-timeline-card .timeline-window {
-    min-width: 72px;
-    padding: 8px;
+    min-width: 104px;
+    padding: 8px 9px;
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--surface-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    flex-shrink: 0;
 }
 
 .timeline-ai {
@@ -1285,15 +1290,78 @@ a:focus-visible {
     background: var(--success-soft) !important;
 }
 
-.timeline-window-top,
-.timeline-window-time {
+.timeline-low-quality {
+    border-color: #e6d1a3 !important;
+    background: #fef8eb !important;
+}
+
+.timeline-skipped {
+    opacity: 0.78;
+}
+
+.timeline-window-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
     font-size: 11px;
     color: var(--text-muted);
 }
 
+.timeline-window-num {
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text-faint);
+    letter-spacing: 0.02em;
+}
+
+.timeline-window-score {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-main, #1e293b);
+    font-variant-numeric: tabular-nums;
+}
+
+.timeline-window-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.timeline-driver-indicator {
+    font-size: 9px;
+    color: var(--primary);
+}
+
+.timeline-reason-badge {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(180, 120, 20, 0.14);
+    color: #92400e;
+    width: fit-content;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.timeline-window-time {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
 .timeline-window-bar {
     height: 5px;
-    margin: 6px 0;
+    margin: 2px 0;
     background: currentColor;
     border-radius: 99px;
     opacity: 0.45;
@@ -1301,6 +1369,7 @@ a:focus-visible {
 
 .timeline-legend {
     display: flex;
+    flex-wrap: wrap;
     gap: 16px;
     margin-top: 12px;
     font-size: 12px;
@@ -1328,6 +1397,10 @@ a:focus-visible {
 
 .legend-silence {
     background: var(--sage);
+}
+
+.legend-low-quality {
+    background: #d97706;
 }
 
 .voip-card {
