@@ -136,3 +136,46 @@ prediction metadata under debug_audio/session/window. This includes bystanders
 and silence and can fill disk quickly. Stop tracing and remove private traces
 after testing. Browser debug console reports capture settings and estimated
 outgoing socket backlog. Sequence gaps and duplicate or late frames are counted separately.
+
+## Microphone replay evaluation
+
+For a direct signal, select Audio Upload and use the original recording. This
+avoids speaker coloration and room echo. Live detection keeps the existing
+delay-aligned downmix and browser DSP preferences. A low AI score alone does
+not verify a person's identity. Playback likelihood is a quality heuristic,
+not a calibrated probability or proof of cloning. Poor or suspicious captures
+cap confidence at 50% and withhold HUMAN. A final decision requires two
+usable windows. The session score still uses the temporal engine.
+
+Run from this project root in the backend Python environment with the frozen
+model cached. Stop the other model server first on a 6 GB GPU.
+
+- `python scripts/diagnose_live.py --pair original.wav recorded.wav`
+  accepts repeated pairs. Without pairs, `--per-class 1` exercises one
+  validation file per source and class with SIMULATED replay. This command
+  enables private traces for its process. Direct window labels compare raw
+  scores at the live cutoff, independently of smoothing. The saved float
+  waveform must reproduce the AI score within 0.0001 absolute error.
+- `python scripts/record_replay_dataset.py E:\SecureVoiceBank-data\itw_sample --distance "1 m" --noise "quiet" --volumes 0.2 0.4`
+  requires sounddevice, a compatible default input/output pair and consent
+  from anyone in range. Check the speaker volume first. Input manifest columns
+  are split, class, file and speaker under a split/class tree. Output is
+  a fresh replay_real folder. Existing output is refused. Gains are digital
+  multipliers. Native device recordings may include other sounds.
+- `python scripts/replay_eval.py val` followed by
+  `python scripts/replay_report.py val` compares A resample, B plus VAD,
+  C plus RMS, D production baseline, E without enhancement, F continuous
+  waveform with a three second speech gate, and G two second hop. A through C
+  bypass enhancement and quality weighting. D uses a one second hop.
+  These are pre-guard comparisons. Each source is limited to its first 20 s.
+  Validation writes a calibration backup and compares the routed thresholds
+  with the global threshold using the same confidence policy. Real replay,
+  if present, is reported separately. Inspect the results before testing.
+- With thresholds locked, `python scripts/replay_eval.py test` then
+  `python scripts/replay_report.py test` produces the final tables in
+  test-results. Existing raw run files are protected from overwriting.
+  Simulations use 250 ms SVB1 PCM frames in process. They do not measure
+  browser, network, physical room or microphone latency. The queue estimate
+  assumes steady arrival at real-time speed.
+
+[Validation, locked test results and complete error list](docs/MIC_ACCURACY_V4.md)
