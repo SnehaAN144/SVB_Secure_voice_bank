@@ -29,7 +29,7 @@ import numpy as np
 import soundfile as sf
 from audio.decision import CalibrationConfig, DecisionSnapshot, TemporalDecisionEngine
 from audio.enhancement import apply_configured_enhancement
-from audio.loader import TARGET_SAMPLE_RATE, condition_mono_audio, downmix_to_mono
+from audio.loader import TARGET_SAMPLE_RATE, condition_mono_audio, downmix_to_mono, normalize_window_rms
 from audio.quality import WindowQuality, assess_window_quality
 from audio.replay import DEFAULT_RULE, likelihood, protect
 from audio.vad import extract_voiced_speech
@@ -294,15 +294,22 @@ class LiveDetectionSession:
 
         # Processing state (serialized by _eval_lock)
         self._eval_lock = threading.Lock()
+        self._live_hop_seconds: float = self.config.get_live_hop_seconds()
+        self._hop_16k_samples: int = max(1, int(round(self._live_hop_seconds * TARGET_SAMPLE_RATE)))
+        self._eval_cadence_seconds: float = min(1.0, self._live_hop_seconds)
         self._last_eval_raw_total: int = 0
-        self._hop_raw_samples: int = max(1, int(round(self.input_sample_rate * self.config.hop_seconds)))
+        self._hop_raw_samples: int = max(1, int(round(self.input_sample_rate * self._eval_cadence_seconds)))
         self._next_window_start: int = 0
         self._last_scored_window_end: int = 0
+        self._voiced_scanned_end_16k: int = 0
         self._has_early_preview_only: bool = False
         self._window_counter: int = 0
+        self._timeline_counter: int = 0
         self._rejected_windows: int = 0
+        self._skipped_speech_windows: int = 0
         self._enhancement_applied_count: int = 0
         self._window_history: list[dict] = []
+        self._timeline_history: list[dict] = []
         self._latest_quality: Optional[WindowQuality] = None
 
         # Sequence / drop telemetry
@@ -331,14 +338,22 @@ class LiveDetectionSession:
             self.buffer.reset()
             self.engine.config = self.config
             self.engine.reset()
+            self._live_hop_seconds = self.config.get_live_hop_seconds()
+            self._hop_16k_samples = max(1, int(round(self._live_hop_seconds * TARGET_SAMPLE_RATE)))
+            self._eval_cadence_seconds = min(1.0, self._live_hop_seconds)
+            self._hop_raw_samples = max(1, int(round(self.input_sample_rate * self._eval_cadence_seconds)))
             self._last_eval_raw_total = 0
             self._next_window_start = 0
             self._last_scored_window_end = 0
+            self._voiced_scanned_end_16k = 0
             self._has_early_preview_only = False
             self._window_counter = 0
+            self._timeline_counter = 0
             self._rejected_windows = 0
+            self._skipped_speech_windows = 0
             self._enhancement_applied_count = 0
             self._window_history = []
+            self._timeline_history = []
             self._latest_quality = None
             self._frames_received = 0
             self.duplicates = 0
@@ -381,17 +396,24 @@ class LiveDetectionSession:
                 self.track_settings = dict(track_settings)
 
             self.buffer = BoundedPCMBuffer(sr, max_seconds=self.max_buffer_seconds)
-            self._hop_raw_samples = max(1, int(round(sr * self.config.hop_seconds)))
+            self._live_hop_seconds = self.config.get_live_hop_seconds()
+            self._hop_16k_samples = max(1, int(round(self._live_hop_seconds * TARGET_SAMPLE_RATE)))
+            self._eval_cadence_seconds = min(1.0, self._live_hop_seconds)
+            self._hop_raw_samples = max(1, int(round(sr * self._eval_cadence_seconds)))
             self.engine.config = self.config
             self.engine.reset()
             self._last_eval_raw_total = 0
             self._next_window_start = 0
             self._last_scored_window_end = 0
+            self._voiced_scanned_end_16k = 0
             self._has_early_preview_only = False
             self._window_counter = 0
+            self._timeline_counter = 0
             self._rejected_windows = 0
+            self._skipped_speech_windows = 0
             self._enhancement_applied_count = 0
             self._window_history = []
+            self._timeline_history = []
             self._latest_quality = None
             self._frames_received = 0
             self.duplicates = 0
@@ -648,61 +670,461 @@ class LiveDetectionSession:
         )
         return q, []
 
+    def _extract_contiguous_16k(
+        self,
+    ) -> tuple[np.ndarray, int, int, dict, np.ndarray, int]:
+        """Single full-buffer resample to 16 kHz for contiguous 64,600-sample live windowing.
+
+        Never cuts or concatenates VAD segments. Returns:
+          ``(raw_16k, buf_start_16k, buf_end_16k, stats, ctx_raw_native, ctx_evicted_native)``.
+        """
+        raw, total_written, evicted = self.buffer.snapshot()
+        self._last_eval_raw_total = total_written
+
+        if raw.size == 0:
+            empty = np.zeros(0, dtype=np.float32)
+            self._recent_raw_clip_ratio = 0.0
+            return empty, 0, 0, {"rms_dbfs_after": -120.0}, empty, 0
+
+        tail_raw_n = min(raw.size, int(self.input_sample_rate * 4.5))
+        self._recent_raw_clip_ratio = float(np.mean(np.abs(raw[-tail_raw_n:]) >= 0.985))
+
+        if evicted == 0:
+            # Regime A (<= max_buffer_seconds): single full-buffer polyphase resample, zero boundary seams.
+            raw_16k, stats = condition_mono_audio(
+                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=False
+            )
+            return raw_16k, 0, raw_16k.size, stats, raw, 0
+
+        # Regime B (> max_buffer_seconds long stream): resample bounded recent native context with >=2s guard.
+        sr_ratio = float(TARGET_SAMPLE_RATE) / float(self.input_sample_rate)
+        buf_end_est_16k = int(round(total_written * sr_ratio))
+        pending_span_16k = max(WINDOW_SAMPLES, buf_end_est_16k - self._next_window_start)
+        needed_16k = max(WINDOW_SAMPLES + TARGET_SAMPLE_RATE * 6, pending_span_16k + TARGET_SAMPLE_RATE * 4)
+        ctx_raw_n = min(
+            raw.size,
+            max(int(self.input_sample_rate * 12.0), int(round(needed_16k / sr_ratio))),
+        )
+        ctx_raw = raw[-ctx_raw_n:]
+        ctx_evicted = total_written - ctx_raw_n
+        buf_start_16k = int(round(ctx_evicted * sr_ratio))
+        raw_16k, stats = condition_mono_audio(
+            ctx_raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=False
+        )
+        buf_end_16k = buf_start_16k + raw_16k.size
+        self._next_window_start = max(self._next_window_start, buf_start_16k)
+        return raw_16k, buf_start_16k, buf_end_16k, stats, ctx_raw, ctx_evicted
+
+    def _evaluate_one_contiguous_window(
+        self,
+        raw_16k: np.ndarray,
+        buf_start_16k: int,
+        start_abs: int,
+        ctx_raw: np.ndarray,
+        ctx_evicted_raw: int,
+    ) -> Optional[dict]:
+        """Evaluate one EXACT 64,600-sample contiguous 16 kHz window with VAD speech gating only."""
+        end_abs = start_abs + WINDOW_SAMPLES
+        rel0 = start_abs - buf_start_16k
+        rel1 = rel0 + WINDOW_SAMPLES
+        win_raw_16k = raw_16k[rel0:rel1]
+        if win_raw_16k.size != WINDOW_SAMPLES:
+            return None
+
+        start_s = start_abs / float(TARGET_SAMPLE_RATE)
+        end_s = end_abs / float(TARGET_SAMPLE_RATE)
+
+        # Measure true native pre-resampling clipping on the exact corresponding native slice
+        nat_scale = float(self.input_sample_rate) / float(TARGET_SAMPLE_RATE)
+        nat0 = max(0, int(round(start_abs * nat_scale)) - ctx_evicted_raw)
+        nat1 = min(ctx_raw.size, int(round(end_abs * nat_scale)) - ctx_evicted_raw)
+        win_clip = (
+            float(np.mean(np.abs(ctx_raw[nat0:nat1]) >= 0.985))
+            if nat1 > nat0
+            else self._recent_raw_clip_ratio
+        )
+
+        # Run Silero VAD on normalized window ONLY to measure voiced duration & speech/noise mask.
+        # NEVER cut out or concatenate VAD segments for the detector.
+        win_norm = normalize_window_rms(win_raw_16k)
+        win_voiced, win_segs, win_speech_ratio = extract_voiced_speech(
+            win_norm, sample_rate=TARGET_SAMPLE_RATE
+        )
+        voiced_in_window_s = float(win_voiced.size) / float(TARGET_SAMPLE_RATE)
+
+        # Accumulate non-double-counted cumulative voiced seconds across the stream
+        new_edge_rel = max(0, self._voiced_scanned_end_16k - start_abs)
+        if new_edge_rel < WINDOW_SAMPLES:
+            added_voiced = sum(
+                max(0, min(WINDOW_SAMPLES, int(seg["end"])) - max(new_edge_rel, int(seg["start"])))
+                for seg in win_segs
+            )
+            self._total_voiced_seconds += added_voiced / float(TARGET_SAMPLE_RATE)
+            self._voiced_scanned_end_16k = max(self._voiced_scanned_end_16k, end_abs)
+
+        q = assess_window_quality(
+            win_raw_16k,
+            sample_rate=TARGET_SAMPLE_RATE,
+            vad_segments=win_segs,
+            calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+            clipping_ratio_override=win_clip,
+        )
+        self._latest_quality = q
+
+        # Speech gate: require >= min_window_voiced_seconds (default 3.0 s) of voiced speech inside this 4.0375 s window
+        if voiced_in_window_s < self.config.min_window_voiced_seconds:
+            self._skipped_speech_windows += 1
+            self._timeline_counter += 1
+            skip_entry = {
+                "window": self._timeline_counter,
+                "scored_window": None,
+                "start": round(start_s, 2),
+                "end": round(end_s, 2),
+                "real_samples": WINDOW_SAMPLES,
+                "model_input_samples": WINDOW_SAMPLES,
+                "padded": False,
+                "skipped": True,
+                "status": "SILENCE",
+                "skip_reason": "LOW_SPEECH",
+                "voiced_in_window": round(voiced_in_window_s, 2),
+                "speech_ratio": round(win_speech_ratio, 3),
+                "ai_probability": None,
+                "genuine_probability": None,
+                "aggregate_ai_probability": None,
+                "quality_score": round(q.quality_score * 100.0, 1),
+                "quality_weight": 0.0,
+                "snr_db": q.snr_db,
+                "quality_reason": q.reason_code if q.reason_code != "OK" else "NO_SPEECH",
+                "down_weighted": True,
+                "contributed_to_verdict": False,
+                "in_active_median": False,
+                "enhanced": False,
+            }
+            self._timeline_history.append(skip_entry)
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "live_window_skipped_low_speech",
+                        "session_id": self.session_id,
+                        "timeline_window": self._timeline_counter,
+                        "start_s": skip_entry["start"],
+                        "end_s": skip_entry["end"],
+                        "real_samples": WINDOW_SAMPLES,
+                        "voiced_in_window_s": skip_entry["voiced_in_window"],
+                        "min_required_s": self.config.min_window_voiced_seconds,
+                        "speech_ratio": skip_entry["speech_ratio"],
+                    }
+                )
+            )
+            return None
+
+        if self.trace:
+            self.trace_context = (raw_16k, win_raw_16k)
+
+        return self._maybe_score_and_record(
+            win_norm,
+            quality=q,
+            vad_segments=win_segs,
+            start_s=start_s,
+            end_s=end_s,
+            voiced_s=max(self._total_voiced_seconds, voiced_in_window_s),
+            padded=False,
+            voiced_in_window_s=voiced_in_window_s,
+            speech_ratio=win_speech_ratio,
+            real_samples=WINDOW_SAMPLES,
+        )
+
+    def _sync_verdict_driver_flags(self) -> None:
+        """Annotate scored vs skipped windows so the UI knows which windows drove the smoothed verdict."""
+        active_n = max(1, int(self.config.median_window))
+        active_scored_ids = {w["window"] for w in self._window_history[-active_n:]}
+        for w in self._window_history:
+            w["contributed_to_verdict"] = True
+            w["in_active_median"] = w["window"] in active_scored_ids
+        for tw in self._timeline_history:
+            if tw.get("skipped"):
+                tw["contributed_to_verdict"] = False
+                tw["in_active_median"] = False
+            else:
+                tw["contributed_to_verdict"] = True
+                tw["in_active_median"] = tw.get("scored_window") in active_scored_ids
+
     def evaluate(self, *, force_flush: bool = False) -> dict:
         """Run shared conditioning + VAD + capture quality gate + sliding-window inference."""
         with self._eval_lock:
-            (
-                voiced,
-                voiced_raw,
-                base_offset,
-                total_voiced_s,
-                stats,
-                raw_16k,
-                segments,
-            ) = self._extract_voiced_for_eval()
-            if self.trace:
-                self.trace_context = (raw_16k, voiced)
-            voiced_end_abs = base_offset + voiced.size
+            if self.config.live_contiguous_windows:
+                return self._evaluate_contiguous_locked(force_flush=force_flush)
+            return self._evaluate_legacy_locked(force_flush=force_flush)
 
-            # Always assess latest raw 4 s window so UI shows real-time quality even during LISTENING/silence
-            if raw_16k.size >= 512:
-                tail = min(raw_16k.size, WINDOW_SAMPLES)
-                s0 = raw_16k.size - tail
-                tail_segs = [
-                    {"start": max(0, seg["start"] - s0), "end": min(tail, seg["end"] - s0)}
-                    for seg in segments
-                    if seg["end"] > s0
-                ]
-                latest_q = assess_window_quality(
-                    raw_16k[s0:],
-                    sample_rate=TARGET_SAMPLE_RATE,
-                    vad_segments=tail_segs,
-                    calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
-                    clipping_ratio_override=self._recent_raw_clip_ratio,
+    def _evaluate_contiguous_locked(self, *, force_flush: bool = False) -> dict:
+        """Contiguous full-window live path: every scored window is EXACTLY 64,600 real 16 kHz samples.
+
+        No zero-padding, no tile/repeat padding, no scoring of partial windows, and no VAD concatenation.
+        """
+        raw_16k, buf_start_16k, buf_end_16k, stats, ctx_raw, ctx_evicted = (
+            self._extract_contiguous_16k()
+        )
+        collected_s = float(buf_end_16k) / float(TARGET_SAMPLE_RATE)
+        required_s = float(WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE)
+
+        # Update real-time capture quality telemetry on the latest available audio even while collecting < 4.0375 s
+        if raw_16k.size >= 512:
+            tail = min(raw_16k.size, WINDOW_SAMPLES)
+            tail_raw = raw_16k[-tail:]
+            tail_norm = normalize_window_rms(tail_raw)
+            _, tail_segs, _ = extract_voiced_speech(tail_norm, sample_rate=TARGET_SAMPLE_RATE)
+            self._latest_quality = assess_window_quality(
+                tail_raw,
+                sample_rate=TARGET_SAMPLE_RATE,
+                vad_segments=tail_segs,
+                calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+                clipping_ratio_override=self._recent_raw_clip_ratio,
+            )
+
+        new_windows_scored: list[dict] = []
+
+        # Strict full-window gate: NEVER score until >= 64,600 real contiguous 16 kHz samples exist
+        if buf_end_16k >= WINDOW_SAMPLES and raw_16k.size >= WINDOW_SAMPLES:
+            start_abs = max(self._next_window_start, buf_start_16k)
+            while start_abs + WINDOW_SAMPLES <= buf_end_16k:
+                w_entry = self._evaluate_one_contiguous_window(
+                    raw_16k, buf_start_16k, start_abs, ctx_raw, ctx_evicted
                 )
-                self._latest_quality = latest_q
+                if w_entry is not None:
+                    new_windows_scored.append(w_entry)
+                self._last_scored_window_end = start_abs + WINDOW_SAMPLES
+                start_abs += self._hop_16k_samples
+                self._next_window_start = start_abs
+
+            # On Stop/flush, if >= 0.5 s of new trailing audio arrived and full 64,600 contiguous
+            # samples exist, score one final full unpadded tail-aligned 64,600-sample window.
+            if (
+                force_flush
+                and (buf_end_16k - self._last_scored_window_end) >= (TARGET_SAMPLE_RATE // 2)
+                and (buf_end_16k - WINDOW_SAMPLES) >= buf_start_16k
+            ):
+                tail_start_abs = buf_end_16k - WINDOW_SAMPLES
+                w_entry = self._evaluate_one_contiguous_window(
+                    raw_16k, buf_start_16k, tail_start_abs, ctx_raw, ctx_evicted
+                )
+                if w_entry is not None:
+                    new_windows_scored.append(w_entry)
+                self._last_scored_window_end = buf_end_16k
+                self._next_window_start = buf_end_16k
+
+        if force_flush and self.debug_save_audio and raw_16k.size > 0 and self._debug_saved_path is None:
+            self._debug_saved_path = save_debug_audio(raw_16k, f"live_{self.session_id}")
+
+        total_voiced_s = self._total_voiced_seconds
+        q_active = self._latest_quality
+        if force_flush:
+            if q_active is not None:
+                self.engine.update_voiced_only(
+                    total_voiced_s,
+                    quality_score=q_active.quality_score,
+                    quality_reason=q_active.reason_code,
+                    quality_message=q_active.user_message,
+                )
+            snap: DecisionSnapshot = self.engine.finalize()
+        else:
+            snap = self.engine.update_voiced_only(
+                total_voiced_s,
+                quality_score=q_active.quality_score if q_active is not None else None,
+                quality_reason=q_active.reason_code if q_active is not None else None,
+                quality_message=q_active.user_message if q_active is not None else None,
+            )
+
+        # Explicit user-facing LISTENING stage & messages
+        if snap.label == "LISTENING":
+            if collected_s < required_s:
+                listening_stage = "COLLECTING_AUDIO"
+                snap = replace(
+                    snap,
+                    listening_progress=float(np.clip(collected_s / required_s, 0.0, 1.0)),
+                    reason=f"Collecting audio ({min(collected_s, 4.0):.1f} / 4.0 s)",
+                )
+            elif (
+                self._rejected_windows > 0
+                and q_active is not None
+                and not q_active.passed_gate
+                and q_active.reason_code != "NO_SPEECH"
+            ):
+                listening_stage = "LOW_QUALITY"
+                snap = replace(
+                    snap,
+                    listening_progress=1.0,
+                    reason=f"Listening... {q_active.user_message}",
+                )
             else:
-                latest_q = self._latest_quality
+                listening_stage = "WAITING_FOR_SPEECH"
+                snap = replace(
+                    snap,
+                    listening_progress=float(
+                        np.clip(total_voiced_s / max(self.config.min_window_voiced_seconds, 0.1), 0.0, 1.0)
+                    ),
+                    reason=(
+                        f"Waiting for speech (need >= {self.config.min_window_voiced_seconds:.1f} s "
+                        f"of voiced speech inside a 4.0 s window)"
+                    ),
+                )
+        else:
+            listening_stage = "ACTIVE"
 
-            min_voiced_samples = int(round(self.config.min_voiced_seconds * TARGET_SAMPLE_RATE))
-            new_windows_scored: list[dict] = []
+        last = self._window_history[-1] if self._window_history else {}
+        risk = last.get("session_replay_likelihood", 0.0)
+        poor = last.get("quality_score", 100) / 100 < self.config.quality_low_threshold or (
+            q_active is not None and q_active.quality_score < self.config.quality_low_threshold
+        )
+        snap = protect(
+            snap,
+            max(risk, last.get("replay_likelihood", 0)),
+            poor,
+            self.rule,
+            force_flush,
+        )
 
-            if voiced.size > 0:
-                # Case 1: Full unpadded sliding windows (>= 4.0375 s of voiced speech)
-                if voiced_end_abs >= WINDOW_SAMPLES and voiced.size >= WINDOW_SAMPLES:
-                    if self._has_early_preview_only:
-                        prev_lock = self.engine._locked_label
-                        self.engine.reset()
-                        self.engine._locked_label = prev_lock
-                        self._window_history = []
-                        self._window_counter = 0
-                        self._next_window_start = base_offset
-                        self._last_scored_window_end = base_offset
-                        self._has_early_preview_only = False
+        self._sync_verdict_driver_flags()
+        det_dict = snap.to_api_dict()
+        det_dict["replay_likelihood"] = risk
+        if (
+            self.trace
+            and self.trace_count
+            and last
+            and (force_flush or new_windows_scored)
+        ):
+            path = self.trace_dir / f"{self.trace_count:06}" / "06_prediction.json"
+            info = json.loads(path.read_text())
+            info["session_decision"] = det_dict
+            info["final"] = force_flush
+            path.write_text(json.dumps(info, default=float))
 
-                    start_abs = max(self._next_window_start, base_offset)
-                    while start_abs + WINDOW_SAMPLES <= voiced_end_abs:
-                        rel_start = start_abs - base_offset
+        det_dict["model"] = "DF-Arena 1B"
+        det_dict["device"] = self.detector.device
+        det_dict["window_results"] = list(self._window_history[-60:])
+        det_dict["timeline_windows"] = list(self._timeline_history[-60:])
+        det_dict["rejected_windows"] = self._rejected_windows
+        det_dict["skipped_speech_windows"] = self._skipped_speech_windows
+        det_dict["live_contiguous_windows"] = True
+        det_dict["window_seconds"] = round(required_s, 4)
+        det_dict["hop_seconds"] = round(self._live_hop_seconds, 2)
+        det_dict["min_window_voiced_seconds"] = round(self.config.min_window_voiced_seconds, 2)
+        det_dict["collected_seconds"] = round(collected_s, 2)
+        det_dict["required_seconds"] = round(required_s, 4)
+        det_dict["listening_stage"] = listening_stage
+        if self._debug_saved_path:
+            det_dict["debug_audio_path"] = self._debug_saved_path
+
+        has_speech = (total_voiced_s > 0.05) or (self._window_counter > 0)
+        payload = {
+            "type": "final" if force_flush else "update",
+            "success": True,
+            "session_id": self.session_id,
+            "speech_detected": has_speech,
+            "state": snap.label,
+            "listening_stage": listening_stage,
+            "collected_seconds": round(collected_s, 2),
+            "required_seconds": round(required_s, 4),
+            "voiced_seconds": round(total_voiced_s, 2),
+            "buffered_seconds": round(self.buffer.buffered_seconds, 2),
+            "total_stream_seconds": round(self.buffer.total_written / float(self.input_sample_rate), 2),
+            "rms_dbfs": q_active.rms_dbfs if q_active is not None else stats.get("rms_dbfs_after", -120.0),
+            "quality": q_active.to_dict() if q_active is not None else None,
+            "transport": {
+                "duplicates_or_late": self.duplicates,
+                "frames_received": self._frames_received,
+                "frames_dropped": self._frames_dropped,
+                "rejected_windows": self._rejected_windows,
+                "skipped_speech_windows": self._skipped_speech_windows,
+                "enhancement_mode": self.config.enhancement_mode,
+                "enhancement_applied_windows": self._enhancement_applied_count,
+                "hop_seconds": round(self._live_hop_seconds, 2),
+                "live_contiguous_windows": True,
+            },
+            "new_windows": new_windows_scored,
+            "detection": det_dict,
+        }
+        if self.trace:
+            logger.info("Live trace %s transport %s", self.trace_dir.name, payload["transport"])
+        return payload
+
+    def _evaluate_legacy_locked(self, *, force_flush: bool = False) -> dict:
+        """Legacy VAD-concatenated sliding-window path (retained strictly behind config switch)."""
+        (
+            voiced,
+            voiced_raw,
+            base_offset,
+            total_voiced_s,
+            stats,
+            raw_16k,
+            segments,
+        ) = self._extract_voiced_for_eval()
+        if self.trace:
+            self.trace_context = (raw_16k, voiced)
+        voiced_end_abs = base_offset + voiced.size
+
+        if raw_16k.size >= 512:
+            tail = min(raw_16k.size, WINDOW_SAMPLES)
+            s0 = raw_16k.size - tail
+            tail_segs = [
+                {"start": max(0, seg["start"] - s0), "end": min(tail, seg["end"] - s0)}
+                for seg in segments
+                if seg["end"] > s0
+            ]
+            latest_q = assess_window_quality(
+                raw_16k[s0:],
+                sample_rate=TARGET_SAMPLE_RATE,
+                vad_segments=tail_segs,
+                calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+                clipping_ratio_override=self._recent_raw_clip_ratio,
+            )
+            self._latest_quality = latest_q
+
+        min_voiced_samples = int(round(self.config.min_voiced_seconds * TARGET_SAMPLE_RATE))
+        new_windows_scored: list[dict] = []
+
+        if voiced.size > 0:
+            if voiced_end_abs >= WINDOW_SAMPLES and voiced.size >= WINDOW_SAMPLES:
+                if self._has_early_preview_only:
+                    prev_lock = self.engine._locked_label
+                    self.engine.reset()
+                    self.engine._locked_label = prev_lock
+                    self._window_history = []
+                    self._timeline_history = []
+                    self._window_counter = 0
+                    self._timeline_counter = 0
+                    self._next_window_start = base_offset
+                    self._last_scored_window_end = base_offset
+                    self._has_early_preview_only = False
+
+                start_abs = max(self._next_window_start, base_offset)
+                while start_abs + WINDOW_SAMPLES <= voiced_end_abs:
+                    rel_start = start_abs - base_offset
+                    win_audio = voiced[rel_start : rel_start + WINDOW_SAMPLES]
+                    win_raw_fb = voiced_raw[rel_start : rel_start + WINDOW_SAMPLES]
+                    q, rel_segs = self._assess_span_quality(
+                        raw_16k, segments, rel_start, rel_start + WINDOW_SAMPLES, win_raw_fb
+                    )
+                    self._latest_quality = q
+                    w_entry = self._maybe_score_and_record(
+                        win_audio,
+                        quality=q,
+                        vad_segments=rel_segs,
+                        start_s=start_abs / float(TARGET_SAMPLE_RATE),
+                        end_s=(start_abs + WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE),
+                        voiced_s=(start_abs + WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE),
+                        padded=False,
+                        real_samples=WINDOW_SAMPLES,
+                    )
+                    if w_entry is not None:
+                        new_windows_scored.append(w_entry)
+                    self._last_scored_window_end = start_abs + WINDOW_SAMPLES
+                    start_abs += self._hop_16k_samples
+                    self._next_window_start = start_abs
+
+                if force_flush and (voiced_end_abs - self._last_scored_window_end) >= (TARGET_SAMPLE_RATE // 2):
+                    tail_start_abs = voiced_end_abs - WINDOW_SAMPLES
+                    rel_start = tail_start_abs - base_offset
+                    if rel_start >= 0:
                         win_audio = voiced[rel_start : rel_start + WINDOW_SAMPLES]
                         win_raw_fb = voiced_raw[rel_start : rel_start + WINDOW_SAMPLES]
                         q, rel_segs = self._assess_span_quality(
@@ -713,174 +1135,150 @@ class LiveDetectionSession:
                             win_audio,
                             quality=q,
                             vad_segments=rel_segs,
-                            start_s=start_abs / float(TARGET_SAMPLE_RATE),
-                            end_s=(start_abs + WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE),
-                            voiced_s=(start_abs + WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE),
-                            padded=False,
-                        )
-                        if w_entry is not None:
-                            new_windows_scored.append(w_entry)
-                        self._last_scored_window_end = start_abs + WINDOW_SAMPLES
-                        start_abs += max(1, round(self.config.hop_seconds * TARGET_SAMPLE_RATE))
-                        self._next_window_start = start_abs
-
-                    if force_flush and (voiced_end_abs - self._last_scored_window_end) >= (TARGET_SAMPLE_RATE // 2):
-                        tail_start_abs = voiced_end_abs - WINDOW_SAMPLES
-                        rel_start = tail_start_abs - base_offset
-                        if rel_start >= 0:
-                            win_audio = voiced[rel_start : rel_start + WINDOW_SAMPLES]
-                            win_raw_fb = voiced_raw[rel_start : rel_start + WINDOW_SAMPLES]
-                            q, rel_segs = self._assess_span_quality(
-                                raw_16k, segments, rel_start, rel_start + WINDOW_SAMPLES, win_raw_fb
-                            )
-                            self._latest_quality = q
-                            w_entry = self._maybe_score_and_record(
-                                win_audio,
-                                quality=q,
-                                vad_segments=rel_segs,
-                                start_s=tail_start_abs / float(TARGET_SAMPLE_RATE),
-                                end_s=voiced_end_abs / float(TARGET_SAMPLE_RATE),
-                                voiced_s=total_voiced_s,
-                                padded=False,
-                            )
-                            if w_entry is not None:
-                                new_windows_scored.append(w_entry)
-                            self._last_scored_window_end = voiced_end_abs
-                            self._next_window_start = voiced_end_abs
-
-                # Case 2: Early preview once >= 3.0 s voiced speech has arrived (or >= 2.0 s on force_flush),
-                # and on force_flush upgrade a partial preview if more voiced speech arrived before Stop.
-                elif (
-                    (
-                        not self._has_early_preview_only
-                        and self._window_counter == 0
-                        and (
-                            voiced.size >= min_voiced_samples
-                            or (force_flush and voiced.size >= MIN_WINDOW_SAMPLES)
-                        )
-                    )
-                    or (
-                        force_flush
-                        and self._has_early_preview_only
-                        and voiced.size >= MIN_WINDOW_SAMPLES
-                        and voiced_end_abs > self._last_scored_window_end + 800
-                    )
-                ):
-                    q, rel_segs = self._assess_span_quality(
-                        raw_16k, segments, 0, voiced.size, voiced_raw
-                    )
-                    self._latest_quality = q
-                    if not self.enable_quality_gate or q.passed_gate:
-                        if self._has_early_preview_only:
-                            self.engine.reset()
-                            self._window_history = []
-                            self._window_counter = 0
-                        padded_win = tile_pad_audio(voiced, WINDOW_SAMPLES)
-                        w_entry = self._maybe_score_and_record(
-                            padded_win,
-                            quality=q,
-                            vad_segments=rel_segs,
-                            start_s=0.0,
-                            end_s=total_voiced_s,
+                            start_s=tail_start_abs / float(TARGET_SAMPLE_RATE),
+                            end_s=voiced_end_abs / float(TARGET_SAMPLE_RATE),
                             voiced_s=total_voiced_s,
-                            padded=True,
+                            padded=False,
+                            real_samples=WINDOW_SAMPLES,
                         )
                         if w_entry is not None:
                             new_windows_scored.append(w_entry)
                         self._last_scored_window_end = voiced_end_abs
-                        self._has_early_preview_only = True
-                    else:
-                        self._rejected_windows += 1
+                        self._next_window_start = voiced_end_abs
 
-            # Legacy voiced buffer export, before per-window processing.
-            if force_flush and self.debug_save_audio and voiced.size > 0 and self._debug_saved_path is None:
-                self._debug_saved_path = save_debug_audio(voiced, f"live_{self.session_id}")
-
-            q_active = self._latest_quality
-            if force_flush:
-                if q_active is not None:
-                    self.engine.update_voiced_only(
-                        total_voiced_s,
-                        quality_score=q_active.quality_score,
-                        quality_reason=q_active.reason_code,
-                        quality_message=q_active.user_message,
+            elif (
+                (
+                    not self._has_early_preview_only
+                    and self._window_counter == 0
+                    and (
+                        voiced.size >= min_voiced_samples
+                        or (force_flush and voiced.size >= MIN_WINDOW_SAMPLES)
                     )
-                snap: DecisionSnapshot = self.engine.finalize()
-            else:
-                snap = self.engine.update_voiced_only(
-                    total_voiced_s,
-                    quality_score=q_active.quality_score
-                    if q_active is not None
-                    else None,
-                    quality_reason=q_active.reason_code
-                    if q_active is not None
-                    else None,
-                    quality_message=q_active.user_message
-                    if q_active is not None
-                    else None,
                 )
-
-            last = self._window_history[-1] if self._window_history else {}
-            risk = last.get("session_replay_likelihood", 0.0)
-            poor = last.get(
-                "quality_score", 100
-            ) / 100 < self.config.quality_low_threshold or (
-                q_active is not None
-                and q_active.quality_score < self.config.quality_low_threshold
-            )
-            snap = protect(
-                snap,
-                max(risk, last.get("replay_likelihood", 0)),
-                poor,
-                self.rule,
-                force_flush,
-            )
-            det_dict = snap.to_api_dict()
-            det_dict["replay_likelihood"] = risk
-            if (
-                self.trace
-                and self.trace_count
-                and last
-                and (force_flush or new_windows_scored)
+                or (
+                    force_flush
+                    and self._has_early_preview_only
+                    and voiced.size >= MIN_WINDOW_SAMPLES
+                    and voiced_end_abs > self._last_scored_window_end + 800
+                )
             ):
-                path = self.trace_dir / f"{self.trace_count:06}" / "06_prediction.json"
-                info = json.loads(path.read_text())
-                info["session_decision"] = det_dict
-                info["final"] = force_flush
-                path.write_text(json.dumps(info,default=float))
-            det_dict["model"] = "DF-Arena 1B"
-            det_dict["device"] = self.detector.device
-            det_dict["window_results"] = list(self._window_history[-60:])
-            det_dict["rejected_windows"] = self._rejected_windows
-            if self._debug_saved_path:
-                det_dict["debug_audio_path"] = self._debug_saved_path
+                q, rel_segs = self._assess_span_quality(
+                    raw_16k, segments, 0, voiced.size, voiced_raw
+                )
+                self._latest_quality = q
+                if not self.enable_quality_gate or q.passed_gate:
+                    if self._has_early_preview_only:
+                        self.engine.reset()
+                        self._window_history = []
+                        self._timeline_history = []
+                        self._window_counter = 0
+                        self._timeline_counter = 0
+                    padded_win = tile_pad_audio(voiced, WINDOW_SAMPLES)
+                    w_entry = self._maybe_score_and_record(
+                        padded_win,
+                        quality=q,
+                        vad_segments=rel_segs,
+                        start_s=0.0,
+                        end_s=total_voiced_s,
+                        voiced_s=total_voiced_s,
+                        padded=True,
+                        real_samples=int(voiced.size),
+                    )
+                    if w_entry is not None:
+                        new_windows_scored.append(w_entry)
+                    self._last_scored_window_end = voiced_end_abs
+                    self._has_early_preview_only = True
+                else:
+                    self._rejected_windows += 1
 
-            has_speech = total_voiced_s > 0.05
-            payload = {
-                "type": "final" if force_flush else "update",
-                "success": True,
-                "session_id": self.session_id,
-                "speech_detected": has_speech,
-                "state": snap.label,  # LISTENING | UNCERTAIN | HUMAN | AI_GENERATED
-                "voiced_seconds": round(total_voiced_s, 2),
-                "buffered_seconds": round(self.buffer.buffered_seconds, 2),
-                "total_stream_seconds": round(self.buffer.total_written / float(self.input_sample_rate), 2),
-                "rms_dbfs": q_active.rms_dbfs if q_active is not None else stats.get("rms_dbfs_after", -120.0),
-                "quality": q_active.to_dict() if q_active is not None else None,
-                "transport": {
-                    "duplicates_or_late": self.duplicates,
-                    "frames_received": self._frames_received,
-                    "frames_dropped": self._frames_dropped,
-                    "rejected_windows": self._rejected_windows,
-                    "enhancement_mode": self.config.enhancement_mode,
-                    "enhancement_applied_windows": self._enhancement_applied_count,
-                },
-                "new_windows": new_windows_scored,
-                "detection": det_dict,
-            }
-            if self.trace:
-                logger.info("Live trace %s transport %s", self.trace_dir.name, payload["transport"])
-            return payload
+        if force_flush and self.debug_save_audio and voiced.size > 0 and self._debug_saved_path is None:
+            self._debug_saved_path = save_debug_audio(voiced, f"live_{self.session_id}")
+
+        q_active = self._latest_quality
+        if force_flush:
+            if q_active is not None:
+                self.engine.update_voiced_only(
+                    total_voiced_s,
+                    quality_score=q_active.quality_score,
+                    quality_reason=q_active.reason_code,
+                    quality_message=q_active.user_message,
+                )
+            snap: DecisionSnapshot = self.engine.finalize()
+        else:
+            snap = self.engine.update_voiced_only(
+                total_voiced_s,
+                quality_score=q_active.quality_score if q_active is not None else None,
+                quality_reason=q_active.reason_code if q_active is not None else None,
+                quality_message=q_active.user_message if q_active is not None else None,
+            )
+
+        last = self._window_history[-1] if self._window_history else {}
+        risk = last.get("session_replay_likelihood", 0.0)
+        poor = last.get("quality_score", 100) / 100 < self.config.quality_low_threshold or (
+            q_active is not None and q_active.quality_score < self.config.quality_low_threshold
+        )
+        snap = protect(
+            snap,
+            max(risk, last.get("replay_likelihood", 0)),
+            poor,
+            self.rule,
+            force_flush,
+        )
+        self._sync_verdict_driver_flags()
+        det_dict = snap.to_api_dict()
+        det_dict["replay_likelihood"] = risk
+        if (
+            self.trace
+            and self.trace_count
+            and last
+            and (force_flush or new_windows_scored)
+        ):
+            path = self.trace_dir / f"{self.trace_count:06}" / "06_prediction.json"
+            info = json.loads(path.read_text())
+            info["session_decision"] = det_dict
+            info["final"] = force_flush
+            path.write_text(json.dumps(info, default=float))
+        det_dict["model"] = "DF-Arena 1B"
+        det_dict["device"] = self.detector.device
+        det_dict["window_results"] = list(self._window_history[-60:])
+        det_dict["timeline_windows"] = list(self._timeline_history[-60:])
+        det_dict["rejected_windows"] = self._rejected_windows
+        det_dict["skipped_speech_windows"] = self._skipped_speech_windows
+        det_dict["live_contiguous_windows"] = False
+        det_dict["window_seconds"] = round(WINDOW_SAMPLES / float(TARGET_SAMPLE_RATE), 4)
+        det_dict["hop_seconds"] = round(self._live_hop_seconds, 2)
+        if self._debug_saved_path:
+            det_dict["debug_audio_path"] = self._debug_saved_path
+
+        has_speech = total_voiced_s > 0.05
+        payload = {
+            "type": "final" if force_flush else "update",
+            "success": True,
+            "session_id": self.session_id,
+            "speech_detected": has_speech,
+            "state": snap.label,
+            "voiced_seconds": round(total_voiced_s, 2),
+            "buffered_seconds": round(self.buffer.buffered_seconds, 2),
+            "total_stream_seconds": round(self.buffer.total_written / float(self.input_sample_rate), 2),
+            "rms_dbfs": q_active.rms_dbfs if q_active is not None else stats.get("rms_dbfs_after", -120.0),
+            "quality": q_active.to_dict() if q_active is not None else None,
+            "transport": {
+                "duplicates_or_late": self.duplicates,
+                "frames_received": self._frames_received,
+                "frames_dropped": self._frames_dropped,
+                "rejected_windows": self._rejected_windows,
+                "skipped_speech_windows": self._skipped_speech_windows,
+                "enhancement_mode": self.config.enhancement_mode,
+                "enhancement_applied_windows": self._enhancement_applied_count,
+                "hop_seconds": round(self._live_hop_seconds, 2),
+                "live_contiguous_windows": False,
+            },
+            "new_windows": new_windows_scored,
+            "detection": det_dict,
+        }
+        if self.trace:
+            logger.info("Live trace %s transport %s", self.trace_dir.name, payload["transport"])
+        return payload
 
     def _maybe_score_and_record(
         self,
@@ -892,10 +1290,52 @@ class LiveDetectionSession:
         end_s: float,
         voiced_s: float,
         padded: bool,
+        voiced_in_window_s: Optional[float] = None,
+        speech_ratio: Optional[float] = None,
+        real_samples: int = WINDOW_SAMPLES,
     ) -> Optional[dict]:
         """Gate window by capture quality, apply configured enhancement if active, and score via DF-Arena 1B."""
+        if self.config.live_contiguous_windows:
+            if padded or int(real_samples) != WINDOW_SAMPLES or len(win_audio) != WINDOW_SAMPLES:
+                raise ValueError(
+                    f"Contiguous live mode requires exact {WINDOW_SAMPLES} real unpadded samples "
+                    f"(got len={len(win_audio)}, real={real_samples}, padded={padded})."
+                )
+
         if self.enable_quality_gate and not quality.passed_gate:
             self._rejected_windows += 1
+            self._timeline_counter += 1
+            self._timeline_history.append(
+                {
+                    "window": self._timeline_counter,
+                    "scored_window": None,
+                    "start": round(start_s, 2),
+                    "end": round(end_s, 2),
+                    "real_samples": int(real_samples),
+                    "model_input_samples": int(len(win_audio)),
+                    "padded": bool(padded),
+                    "skipped": True,
+                    "status": "LOW_QUALITY",
+                    "skip_reason": quality.reason_code,
+                    "voiced_in_window": (
+                        round(voiced_in_window_s, 2) if voiced_in_window_s is not None else None
+                    ),
+                    "speech_ratio": (
+                        round(speech_ratio, 3) if speech_ratio is not None else round(quality.speech_ratio, 3)
+                    ),
+                    "ai_probability": None,
+                    "genuine_probability": None,
+                    "aggregate_ai_probability": None,
+                    "quality_score": round(quality.quality_score * 100.0, 1),
+                    "quality_weight": 0.0,
+                    "snr_db": quality.snr_db,
+                    "quality_reason": quality.reason_code,
+                    "down_weighted": True,
+                    "contributed_to_verdict": False,
+                    "in_active_median": False,
+                    "enhanced": False,
+                }
+            )
             self.engine.update_voiced_only(
                 voiced_s,
                 quality_score=quality.quality_score,
@@ -925,6 +1365,7 @@ class LiveDetectionSession:
             mode=self.config.enhancement_mode,
             quality=quality,
             snr_threshold_db=self.config.enhancement_snr_threshold_db,
+            snr_transition_db=self.config.enhancement_snr_transition_db,
             min_flatness=self.config.enhancement_min_flatness,
             min_bandwidth_hz=self.config.enhancement_min_bandwidth_hz,
             sr=TARGET_SAMPLE_RATE,
@@ -952,10 +1393,11 @@ class LiveDetectionSession:
             ).for_mode("live")
         else:
             self.engine.config = self.config
+        eff_weight = quality.weight if self.enable_quality_gate else 1.0
         snap = self.engine.update(
             p_ai,
             voiced_seconds=voiced_s,
-            quality_weight=quality.weight if self.enable_quality_gate else 1.0,
+            quality_weight=eff_weight,
             quality_score=quality.quality_score if self.enable_quality_gate else 1.0,
             snr_db=quality.snr_db,
             quality_reason=quality.reason_code,
@@ -969,23 +1411,42 @@ class LiveDetectionSession:
             False,
         )
         self._window_counter += 1
+        self._timeline_counter += 1
 
+        down_weighted = bool(eff_weight < 0.99 or quality.reason_code != "OK")
+        win_status = "AI" if p_ai >= self.engine.config.threshold else "GENUINE"
         entry = {
             "window": self._window_counter,
+            "timeline_window": self._timeline_counter,
+            "scored_window": self._window_counter,
             "replay_likelihood": risk,
             "session_replay_likelihood": session_risk,
             "start": round(start_s, 2),
             "end": round(end_s, 2),
+            "real_samples": int(real_samples),
+            "model_input_samples": int(len(proc_audio)),
+            "voiced_in_window": (
+                round(voiced_in_window_s, 2) if voiced_in_window_s is not None else round(end_s - start_s, 2)
+            ),
+            "speech_ratio": (
+                round(speech_ratio, 3) if speech_ratio is not None else round(quality.speech_ratio, 3)
+            ),
             "ai_probability": round(p_ai * 100.0, 2),
             "genuine_probability": round(p_gen * 100.0, 2),
             "aggregate_ai_probability": round(snap.ai_probability * 100.0, 2),
+            "status": win_status,
+            "skipped": False,
+            "skip_reason": None,
             "label": snap.label,
             "verdict": snap.verdict,
             "logits": scored["logits"],
             "latency_ms": scored["latency_ms"],
             "padded": bool(padded),
             "quality_score": round(quality.quality_score * 100.0, 1),
-            "quality_weight": round(quality.weight, 3),
+            "quality_weight": round(eff_weight, 3),
+            "down_weighted": down_weighted,
+            "contributed_to_verdict": True,
+            "in_active_median": True,
             "snr_db": quality.snr_db,
             "quality_reason": quality.reason_code,
             "capture_metrics": quality.to_dict(),
@@ -1044,6 +1505,9 @@ class LiveDetectionSession:
             )
             (folder / "06_prediction.json").write_text(json.dumps(info, default=float))
         self._window_history.append(entry)
+        timeline_entry = dict(entry)
+        timeline_entry["window"] = self._timeline_counter
+        self._timeline_history.append(timeline_entry)
 
         logger.info(
             json.dumps(
@@ -1051,11 +1515,14 @@ class LiveDetectionSession:
                     "event": "live_window_scored",
                     "session_id": self.session_id,
                     "window": self._window_counter,
+                    "timeline_window": self._timeline_counter,
                     "replay_likelihood": risk,
                     "session_replay_likelihood": session_risk,
                     "start_s": entry["start"],
                     "end_s": entry["end"],
+                    "real_samples": entry["real_samples"],
                     "voiced_s": round(voiced_s, 2),
+                    "voiced_in_window_s": entry["voiced_in_window"],
                     "raw_ai_pct": entry["ai_probability"],
                     "logits": scored["logits"],
                     "ema_pct": round(snap.ema_probability * 100.0, 2),

@@ -51,12 +51,16 @@ class CalibrationConfig:
     resolve_uncertain_min_windows: int = 3
     window_seconds: float = 4.0375
     hop_seconds: float = 1.0
+    live_hop_seconds: Optional[float] = None
+    live_contiguous_windows: bool = True
+    min_window_voiced_seconds: float = 3.0
     min_window_seconds: float = 2.0
     confirm_flip_windows: int = 3
     calibration_source: str = "default"
     # Capture quality & evidence-based enhancement configuration
     enhancement_mode: str = "none"  # none | highpass_dc | stationary_spectral_gate | mmse_lsa
     enhancement_snr_threshold_db: float = 13.5
+    enhancement_snr_transition_db: float = 4.0
     enhancement_min_flatness: float = 0.0
     enhancement_min_bandwidth_hz: float = 6800.0
     browser_dsp: Optional[dict] = None
@@ -65,6 +69,22 @@ class CalibrationConfig:
     quality_uncertain_widen_max: float = 0.06
     best_segment_snr_spread_db: float = 4.0
     best_segment_boost: float = 1.75
+
+    def get_live_hop_seconds(self) -> float:
+        """Return configured live hop (LIVE_HOP_SECONDS env var > live_hop_seconds > hop_seconds)."""
+        env_raw = os.getenv("LIVE_HOP_SECONDS")
+        if env_raw is not None and env_raw.strip() != "":
+            try:
+                val = float(env_raw.strip())
+                if 0.25 <= val <= 10.0:
+                    return val
+            except ValueError:
+                pass
+        if self.live_hop_seconds is not None:
+            val = float(self.live_hop_seconds)
+            if 0.25 <= val <= 10.0:
+                return val
+        return float(self.hop_seconds)
 
     def for_mode(self, mode: str = "live") -> "CalibrationConfig":
         """Return a mode-specific config when separate upload/live thresholds are configured."""
@@ -93,11 +113,15 @@ class CalibrationConfig:
             resolve_uncertain_min_windows=self.resolve_uncertain_min_windows,
             window_seconds=self.window_seconds,
             hop_seconds=self.hop_seconds,
+            live_hop_seconds=self.live_hop_seconds,
+            live_contiguous_windows=self.live_contiguous_windows,
+            min_window_voiced_seconds=self.min_window_voiced_seconds,
             min_window_seconds=self.min_window_seconds,
             confirm_flip_windows=self.confirm_flip_windows,
             calibration_source=self.calibration_source,
             enhancement_mode=self.enhancement_mode,
             enhancement_snr_threshold_db=self.enhancement_snr_threshold_db,
+            enhancement_snr_transition_db=self.enhancement_snr_transition_db,
             enhancement_min_flatness=self.enhancement_min_flatness,
             enhancement_min_bandwidth_hz=self.enhancement_min_bandwidth_hz,
             browser_dsp=self.browser_dsp,

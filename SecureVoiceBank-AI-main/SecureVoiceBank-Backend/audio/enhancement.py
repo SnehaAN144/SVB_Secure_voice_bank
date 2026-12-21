@@ -187,6 +187,7 @@ def apply_configured_enhancement(
     mode: str = ENHANCEMENT_NONE,
     quality: Optional[WindowQuality] = None,
     snr_threshold_db: float = 13.5,
+    snr_transition_db: float = 4.0,
     min_flatness: float = 0.0,
     min_bandwidth_hz: float = 6800.0,
     sr: int = 16000,
@@ -195,9 +196,10 @@ def apply_configured_enhancement(
     """Apply configured enhancement mode. Returns ``(processed_audio, was_applied)``.
 
     For ``stationary_spectral_gate`` and ``mmse_lsa``, requires measured low SNR
-    (``snr_db < snr_threshold_db``) AND full-band ambient capture
-    (``bandwidth_hz >= min_bandwidth_hz`` or strongly elevated broadband flatness >= 0.03)
-    so clean speech and band-limited speaker-playback replay are never over-subtracted.
+    and full-band ambient capture so clean speech and band-limited speaker-playback
+    replay are never over-subtracted. When ``snr_transition_db > 0``, blends smoothly
+    across ``[snr_threshold_db - half, snr_threshold_db + half]`` so neighbouring
+    1 s-hop windows hovering near the SNR boundary do not jump abruptly ON/OFF.
     """
     m = (mode or ENHANCEMENT_NONE).strip().lower()
     if m in {"", ENHANCEMENT_NONE}:
@@ -205,16 +207,42 @@ def apply_configured_enhancement(
     if m == ENHANCEMENT_HIGHPASS_DC:
         return apply_highpass_dc(audio_16k, sr=sr), True
     if m in {ENHANCEMENT_SPECTRAL_GATE, ENHANCEMENT_MMSE_LSA}:
+        wet = 1.0
         if quality is not None:
-            if quality.snr_db >= snr_threshold_db:
+            if quality.spectral_flatness < min_flatness:
                 return audio_16k, False
-            is_ambient_noise = (
-                quality.spectral_flatness >= min_flatness
-                and (quality.bandwidth_hz >= min_bandwidth_hz or quality.spectral_flatness >= 0.03)
-            )
-            if not is_ambient_noise:
+
+            trans = max(0.0, float(snr_transition_db))
+            if trans <= 1e-6:
+                if quality.snr_db >= snr_threshold_db:
+                    return audio_16k, False
+                snr_wet = 1.0
+            else:
+                half = 0.5 * trans
+                snr_wet = float(np.clip((snr_threshold_db + half - quality.snr_db) / trans, 0.0, 1.0))
+
+            if quality.spectral_flatness >= 0.03:
+                bw_wet = 1.0
+            elif trans <= 1e-6:
+                bw_wet = 1.0 if quality.bandwidth_hz >= min_bandwidth_hz else 0.0
+            else:
+                bw_ramp = 400.0
+                bw_wet = float(
+                    np.clip((quality.bandwidth_hz - (min_bandwidth_hz - bw_ramp)) / bw_ramp, 0.0, 1.0)
+                )
+
+            wet = snr_wet * bw_wet
+            if wet <= 0.01:
                 return audio_16k, False
+
         if m == ENHANCEMENT_SPECTRAL_GATE:
-            return apply_stationary_spectral_gate(audio_16k, sr=sr, vad_segments=vad_segments), True
-        return apply_mmse_lsa_enhancer(audio_16k, sr=sr, vad_segments=vad_segments), True
+            enhanced = apply_stationary_spectral_gate(audio_16k, sr=sr, vad_segments=vad_segments)
+        else:
+            enhanced = apply_mmse_lsa_enhancer(audio_16k, sr=sr, vad_segments=vad_segments)
+
+        if wet >= 0.99:
+            return enhanced, True
+
+        blended = ((1.0 - wet) * np.asarray(audio_16k, dtype=np.float32) + wet * enhanced).astype(np.float32)
+        return np.clip(blended, -1.0, 1.0).astype(np.float32, copy=False), True
     return audio_16k, False

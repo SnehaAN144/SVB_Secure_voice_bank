@@ -1,0 +1,42 @@
+{
+  "threshold": 0.312,
+  "upload_threshold": 0.312,
+  "live_threshold": 0.312,
+  "uncertain_low": 0.277,
+  "uncertain_high": 0.347,
+  "hysteresis_margin": 0.06,
+  "ema_alpha": 0.25,
+  "median_window": 11,
+  "min_voiced_seconds": 3.0,
+  "resolve_uncertain_voiced_seconds": 5.0,
+  "resolve_uncertain_min_windows": 3,
+  "window_seconds": 4.0375,
+  "hop_seconds": 1.0,
+  "min_window_seconds": 2.0,
+  "confirm_flip_windows": 3,
+  "calibration_source": "ITW+own weighted threshold (0.312) + Step 4 A/B winner D_bw_guarded_gate (stationary_spectral_gate on full-band low-SNR windows: snr<13.5dB & bw>=6800Hz; browser DSP all OFF)",
+  "enhancement_mode": "stationary_spectral_gate",
+  "enhancement_snr_threshold_db": 13.5,
+  "enhancement_min_flatness": 0.0,
+  "enhancement_min_bandwidth_hz": 6800.0,
+  "browser_dsp": {
+    "echoCancellation": false,
+    "noiseSuppression": false,
+    "autoGainControl": false
+  },
+  "quality_weighting_enabled": true,
+  "quality_low_threshold": 0.72,
+  "quality_uncertain_widen_max": 0.06,
+  "best_segment_snr_spread_db": 4.0,
+  "best_segment_boost": 1.75,
+  "replay_threshold": 0.312,
+  "replay_rule": {
+    "bandwidth_hz": 4200,
+    "high_ratio": 0.0015,
+    "echo": 0.58,
+    "snr_db": 12,
+    "cutoff": 0.7,
+    "confidence_cap": 0.5,
+    "human_caution_from": 0.205
+  }
+}
