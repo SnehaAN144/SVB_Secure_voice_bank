@@ -1,19 +1,22 @@
-"""Bounded thread-safe ring buffer and live streaming detection session.
+"""Bounded thread-safe ring buffer, capture quality gating, and live detection session.
 
 Architecture (identical preprocessing + inference path as file uploads):
-  raw PCM capture (44.1/48 kHz) -> lossless binary transport ->
-  BoundedPCMBuffer (thread-safe, O(1) memory) ->
-  single full-buffer condition_mono_audio (DC remove, single polyphase resample to 16 kHz, RMS norm) ->
+  raw PCM capture (44.1/48 kHz, optional SVB1 sequence header) -> lossless binary transport ->
+  delay-aligned mono downmix -> BoundedPCMBuffer (thread-safe, O(1) memory) ->
+  single full-buffer condition_mono_audio (pre-norm 16 kHz for quality + RMS-norm 16 kHz for VAD/model) ->
   Silero VAD (speech-only segmentation) ->
-  sliding windows (4.0375 s window, 1.0 s hop, min 2.0 s, tile-pad only for 3.0-4.04 s first preview) ->
+  per-window Capture Quality Layer (level, clipping, VAD SNR, flatness, bandwidth, echo, non-speech) ->
+  quality gate + optional evidence-based enhancement (config-driven) ->
+  sliding windows (4.0375 s window, 1.0 s hop, min 2.0 s) ->
   frozen DF-Arena 1B ->
-  TemporalDecisionEngine (EMA + median + hysteresis + min 3.0 s voiced gate)
+  TemporalDecisionEngine (quality-weighted EMA + best-segment median + hysteresis + min 3.0 s voiced gate)
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import struct
 import threading
 import time
 import uuid
@@ -22,7 +25,9 @@ from typing import Optional
 import numpy as np
 
 from audio.decision import CalibrationConfig, DecisionSnapshot, TemporalDecisionEngine
-from audio.loader import TARGET_SAMPLE_RATE, condition_mono_audio
+from audio.enhancement import apply_configured_enhancement
+from audio.loader import TARGET_SAMPLE_RATE, condition_mono_audio, downmix_to_mono
+from audio.quality import REASON_OK, WindowQuality, assess_window_quality
 from audio.vad import extract_voiced_speech
 from models.detector import (
     HOP_SAMPLES,
@@ -39,6 +44,13 @@ if not logger.handlers:
     _h.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(name)s: %(message)s"))
     logger.addHandler(_h)
     logger.setLevel(logging.INFO)
+
+# Optional 16-byte binary transport header for sequence-number drop detection:
+#   magic (4B "SVB1") | seq (uint32 LE) | sample_rate (uint32 LE) | channels (uint16 LE) | flags (uint16 LE)
+SVB_FRAME_MAGIC = b"SVB1"
+SVB_HEADER_STRUCT = struct.Struct("<4sIIHH")
+SVB_FLAG_FLUSHED = 0x01
+SVB_FLAG_INT16 = 0x02
 
 
 class BoundedPCMBuffer:
@@ -65,7 +77,6 @@ class BoundedPCMBuffer:
         with self._lock:
             n = arr.size
             if n >= self.max_samples:
-                # Keep only the newest max_samples
                 overflow = (self._size + n) - self.max_samples
                 self._buf[:] = arr[-self.max_samples :]
                 self._write_pos = 0
@@ -102,7 +113,6 @@ class BoundedPCMBuffer:
                 else:
                     data = np.concatenate([self._buf[start:], self._buf[: self._write_pos]]).copy()
             else:
-                # Full ring: oldest sample is at _write_pos
                 data = np.concatenate([self._buf[self._write_pos :], self._buf[: self._write_pos]]).copy()
             return data, self._total_written, self._evicted
 
@@ -125,13 +135,39 @@ class BoundedPCMBuffer:
             return float(self._size) / float(self.sample_rate)
 
 
+def unwrap_pcm_frame(
+    payload: bytes,
+    *,
+    default_format: str = "f32",
+    default_channels: int = 1,
+    default_sample_rate: int = 48000,
+) -> tuple[bytes, Optional[int], str, int, int]:
+    """Unwrap optional SVB1 sequence header; falls back transparently to raw unframed PCM."""
+    if len(payload) >= SVB_HEADER_STRUCT.size and payload[:4] == SVB_FRAME_MAGIC:
+        _, seq, sr, ch, flags = SVB_HEADER_STRUCT.unpack_from(payload, 0)
+        pcm_fmt = "i16" if (flags & SVB_FLAG_INT16) else "f32"
+        return (
+            payload[SVB_HEADER_STRUCT.size :],
+            int(seq),
+            pcm_fmt,
+            max(1, int(ch or default_channels)),
+            int(sr or default_sample_rate),
+        )
+    return payload, None, default_format, max(1, int(default_channels)), int(default_sample_rate)
+
+
 def decode_pcm_payload(
     payload: bytes,
     *,
     pcm_format: str = "f32",
     channels: int = 1,
+    sample_rate: int = 48000,
 ) -> np.ndarray:
-    """Validate and convert incoming binary PCM payload into mono float32 in [-1, 1]."""
+    """Validate and convert incoming binary PCM payload into mono float32 in [-1, 1].
+
+    For stereo/multi-channel frames, applies delay-aligned MRC downmix (`downmix_to_mono`)
+    to prevent dual-mic array phase cancellation / comb-filtering.
+    """
     if not payload:
         return np.zeros(0, dtype=np.float32)
 
@@ -153,13 +189,68 @@ def decode_pcm_payload(
         n_frames = raw.size // ch
         if n_frames == 0:
             return np.zeros(0, dtype=np.float32)
-        raw = np.mean(raw[: n_frames * ch].reshape(n_frames, ch), axis=1, dtype=np.float32)
+        interleaved = raw[: n_frames * ch].reshape(n_frames, ch)
+        planar = interleaved.T  # shape (channels, n_frames)
+        raw, _ = downmix_to_mono(planar, int(sample_rate))
 
     return np.clip(raw, -1.0, 1.0).astype(np.float32, copy=False)
 
 
+def _map_voiced_span_to_raw(
+    segments: list[dict[str, int]],
+    voiced_start: int,
+    voiced_end: int,
+    raw_len: int,
+) -> tuple[int, int, list[dict[str, int]]]:
+    """Map a slice ``[voiced_start, voiced_end)`` in concatenated voiced speech back to ``raw_16k``."""
+    if not segments or raw_len <= 0:
+        return 0, raw_len, []
+
+    cursor = 0
+    raw_start: Optional[int] = None
+    raw_end: int = 0
+    matched: list[tuple[int, int]] = []
+
+    for seg in segments:
+        s = int(seg["start"])
+        e = int(seg["end"])
+        seg_len = max(0, e - s)
+        if seg_len == 0:
+            continue
+        seg_v0 = cursor
+        seg_v1 = cursor + seg_len
+        cursor = seg_v1
+
+        ov0 = max(seg_v0, voiced_start)
+        ov1 = min(seg_v1, voiced_end)
+        if ov1 > ov0:
+            rs = s + (ov0 - seg_v0)
+            re = s + (ov1 - seg_v0)
+            if raw_start is None:
+                raw_start = rs
+            raw_end = max(raw_end, re)
+            matched.append((rs, re))
+
+    if raw_start is None or raw_end <= raw_start:
+        return 0, raw_len, []
+
+    # Pad raw span by +/-0.35 s so adjacent VAD non-speech noise frames are included for SNR estimation
+    pad = int(TARGET_SAMPLE_RATE * 0.35)
+    span_start = max(0, raw_start - pad)
+    span_end = min(raw_len, raw_end + pad)
+
+    rel_segs: list[dict[str, int]] = []
+    for seg in segments:
+        s = max(span_start, int(seg["start"]))
+        e = min(span_end, int(seg["end"]))
+        if e > s:
+            rel_segs.append({"start": s - span_start, "end": e - span_start})
+
+    return span_start, span_end, rel_segs
+
+
 class LiveDetectionSession:
-    """Stateful streaming live-mic session sharing Upload's exact preprocessing & scoring."""
+    """Stateful streaming live-mic session with quality gating, best-segment preference & drop tracking."""
 
     def __init__(
         self,
@@ -172,6 +263,8 @@ class LiveDetectionSession:
         debug_save_audio: bool = False,
         session_id: Optional[str] = None,
         max_buffer_seconds: float = 45.0,
+        calibrated_noise_floor_dbfs: Optional[float] = None,
+        enable_quality_gate: bool = True,
     ):
         self.session_id = session_id or uuid.uuid4().hex[:10]
         self.detector = detector
@@ -181,6 +274,12 @@ class LiveDetectionSession:
         self.config = (config or detector.calibration).for_mode("live")
         self.debug_save_audio = bool(debug_save_audio)
         self.max_buffer_seconds = float(max_buffer_seconds)
+        self.calibrated_noise_floor_dbfs = (
+            float(calibrated_noise_floor_dbfs) if calibrated_noise_floor_dbfs is not None else None
+        )
+        self.enable_quality_gate = bool(enable_quality_gate)
+        self.device_label: Optional[str] = None
+        self.track_settings: Optional[dict] = None
 
         self.buffer = BoundedPCMBuffer(self.input_sample_rate, max_seconds=self.max_buffer_seconds)
         self.engine = TemporalDecisionEngine(self.config)
@@ -193,16 +292,26 @@ class LiveDetectionSession:
         self._last_scored_window_end: int = 0
         self._has_early_preview_only: bool = False
         self._window_counter: int = 0
+        self._rejected_windows: int = 0
+        self._enhancement_applied_count: int = 0
         self._window_history: list[dict] = []
+        self._latest_quality: Optional[WindowQuality] = None
 
-        # Long-stream rolling voiced buffer (activated cleanly once raw buffer starts evicting > 32 s)
+        # Sequence / drop telemetry
+        self._frames_received: int = 0
+        self._frames_dropped: int = 0
+        self._last_seq: Optional[int] = None
+
+        # Long-stream rolling voiced buffer (activated cleanly once raw buffer starts evicting > 45 s)
         self._rolling_mode: bool = False
         self._rolling_voiced = np.zeros(0, dtype=np.float32)
+        self._rolling_voiced_raw = np.zeros(0, dtype=np.float32)
         self._rolling_voiced_evicted: int = 0
         self._rolling_voiced_total: int = 0
         self._rolling_raw_cursor: int = 0
 
         self._total_voiced_seconds: float = 0.0
+        self._recent_raw_clip_ratio: float = 0.0
         self._created_at: float = time.monotonic()
         self._last_activity: float = self._created_at
         self._debug_saved_path: Optional[str] = None
@@ -216,9 +325,16 @@ class LiveDetectionSession:
             self._last_scored_window_end = 0
             self._has_early_preview_only = False
             self._window_counter = 0
+            self._rejected_windows = 0
+            self._enhancement_applied_count = 0
             self._window_history = []
+            self._latest_quality = None
+            self._frames_received = 0
+            self._frames_dropped = 0
+            self._last_seq = None
             self._rolling_mode = False
             self._rolling_voiced = np.zeros(0, dtype=np.float32)
+            self._rolling_voiced_raw = np.zeros(0, dtype=np.float32)
             self._rolling_voiced_evicted = 0
             self._rolling_voiced_total = 0
             self._rolling_raw_cursor = 0
@@ -232,6 +348,9 @@ class LiveDetectionSession:
         channels: int = 1,
         pcm_format: str = "f32",
         debug_save_audio: Optional[bool] = None,
+        calibrated_noise_floor_dbfs: Optional[float] = None,
+        device_label: Optional[str] = None,
+        track_settings: Optional[dict] = None,
     ) -> None:
         sr = int(sample_rate)
         if sr < 8000 or sr > 192000:
@@ -242,6 +361,13 @@ class LiveDetectionSession:
             self.pcm_format = pcm_format
             if debug_save_audio is not None:
                 self.debug_save_audio = bool(debug_save_audio)
+            if calibrated_noise_floor_dbfs is not None:
+                self.calibrated_noise_floor_dbfs = float(calibrated_noise_floor_dbfs)
+            if device_label is not None:
+                self.device_label = str(device_label)
+            if track_settings is not None:
+                self.track_settings = dict(track_settings)
+
             self.buffer = BoundedPCMBuffer(sr, max_seconds=self.max_buffer_seconds)
             self._hop_raw_samples = max(1, int(round(sr * self.config.hop_seconds)))
             self.engine.reset()
@@ -250,18 +376,60 @@ class LiveDetectionSession:
             self._last_scored_window_end = 0
             self._has_early_preview_only = False
             self._window_counter = 0
+            self._rejected_windows = 0
+            self._enhancement_applied_count = 0
             self._window_history = []
+            self._latest_quality = None
+            self._frames_received = 0
+            self._frames_dropped = 0
+            self._last_seq = None
             self._rolling_mode = False
             self._rolling_voiced = np.zeros(0, dtype=np.float32)
+            self._rolling_voiced_raw = np.zeros(0, dtype=np.float32)
             self._rolling_voiced_evicted = 0
             self._rolling_voiced_total = 0
             self._rolling_raw_cursor = 0
             self._total_voiced_seconds = 0.0
             self._last_activity = time.monotonic()
 
+            if self.track_settings or self.device_label:
+                logger.info(
+                    json.dumps(
+                        {
+                            "event": "live_mic_configured",
+                            "session_id": self.session_id,
+                            "sample_rate": self.input_sample_rate,
+                            "channels": self.channels,
+                            "device_label": self.device_label,
+                            "ambient_noise_dbfs": self.calibrated_noise_floor_dbfs,
+                            "track_settings": self.track_settings,
+                        }
+                    )
+                )
+
     def push_pcm_bytes(self, payload: bytes) -> Optional[dict]:
-        """Append raw binary PCM frame and run incremental evaluation when hop threshold is met."""
-        samples = decode_pcm_payload(payload, pcm_format=self.pcm_format, channels=self.channels)
+        """Append raw or SVB1-framed binary PCM and run incremental evaluation when hop is met."""
+        pcm_bytes, seq, pcm_fmt, ch, sr = unwrap_pcm_frame(
+            payload,
+            default_format=self.pcm_format,
+            default_channels=self.channels,
+            default_sample_rate=self.input_sample_rate,
+        )
+        self._frames_received += 1
+        if seq is not None:
+            if self._last_seq is not None and seq > self._last_seq + 1:
+                dropped = seq - self._last_seq - 1
+                self._frames_dropped += dropped
+                logger.warning(
+                    "Detected %d dropped PCM frame(s) on session %s (seq %d -> %d).",
+                    dropped,
+                    self.session_id,
+                    self._last_seq,
+                    seq,
+                )
+            self._last_seq = seq
+
+        samples = decode_pcm_payload(pcm_bytes, pcm_format=pcm_fmt, channels=ch, sample_rate=sr)
         return self.push_samples(samples)
 
     def push_samples(self, samples: np.ndarray) -> Optional[dict]:
@@ -276,38 +444,63 @@ class LiveDetectionSession:
 
         return self.evaluate(force_flush=False)
 
-    def _extract_voiced_for_eval(self) -> tuple[np.ndarray, int, float, dict]:
-        """Condition raw buffer ONCE and return ``(voiced_array, voiced_base_offset, total_voiced_s, stats)``."""
+    def _extract_voiced_for_eval(
+        self,
+    ) -> tuple[np.ndarray, np.ndarray, int, float, dict, np.ndarray, list[dict[str, int]]]:
+        """Condition raw buffer ONCE and return voiced arrays + pre-norm raw_16k + VAD segments."""
         raw, total_written, evicted = self.buffer.snapshot()
         self._last_eval_raw_total = total_written
 
         if raw.size == 0:
-            return np.zeros(0, dtype=np.float32), 0, self._total_voiced_seconds, {"rms_dbfs_after": -120.0}
+            empty = np.zeros(0, dtype=np.float32)
+            self._recent_raw_clip_ratio = 0.0
+            return empty, empty, 0, self._total_voiced_seconds, {"rms_dbfs_after": -120.0}, empty, []
+
+        # Measure true pre-resampling, pre-peak-ceiling clipping directly on raw native capture PCM
+        tail_raw_n = min(raw.size, int(self.input_sample_rate * 4.5))
+        self._recent_raw_clip_ratio = float(np.mean(np.abs(raw[-tail_raw_n:]) >= 0.985))
 
         if evicted == 0 and not self._rolling_mode:
-            # Regime A (<= 32 s): single full-buffer resample + condition + VAD.
-            # Sample-for-sample identical to Upload on the same recording!
-            audio_16k, stats = condition_mono_audio(
-                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE
+            # Regime A (<= 45 s): single full-buffer resample + condition + VAD.
+            raw_16k, _ = condition_mono_audio(
+                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=False
             )
-            voiced, _, _ = extract_voiced_speech(audio_16k, sample_rate=TARGET_SAMPLE_RATE)
+            audio_16k, stats = condition_mono_audio(
+                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=True
+            )
+            voiced, segments, _ = extract_voiced_speech(audio_16k, sample_rate=TARGET_SAMPLE_RATE)
+            if segments:
+                voiced_raw = np.concatenate([raw_16k[s["start"] : s["end"]] for s in segments]).astype(
+                    np.float32, copy=False
+                )
+            else:
+                voiced_raw = np.zeros(0, dtype=np.float32)
             self._rolling_raw_cursor = total_written
             self._total_voiced_seconds = float(voiced.size) / float(TARGET_SAMPLE_RATE)
-            return voiced, 0, self._total_voiced_seconds, stats
+            return voiced, voiced_raw, 0, self._total_voiced_seconds, stats, raw_16k, segments
 
-        # Regime B (> 32 s long stream): transition once into bounded rolling voiced buffer
+        # Regime B (> 45 s long stream): bounded rolling voiced buffer
         if not self._rolling_mode:
-            # Bootstrap rolling voiced buffer from current full raw snapshot
-            audio_16k, stats = condition_mono_audio(
-                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE
+            raw_16k, _ = condition_mono_audio(
+                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=False
             )
-            voiced, _, _ = extract_voiced_speech(audio_16k, sample_rate=TARGET_SAMPLE_RATE)
+            audio_16k, stats = condition_mono_audio(
+                raw, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=True
+            )
+            voiced, segments, _ = extract_voiced_speech(audio_16k, sample_rate=TARGET_SAMPLE_RATE)
+            voiced_raw = (
+                np.concatenate([raw_16k[s["start"] : s["end"]] for s in segments]).astype(np.float32, copy=False)
+                if segments
+                else np.zeros(0, dtype=np.float32)
+            )
             keep_cap = TARGET_SAMPLE_RATE * 12
             if voiced.size > keep_cap:
                 self._rolling_voiced = voiced[-keep_cap:].copy()
+                self._rolling_voiced_raw = voiced_raw[-keep_cap:].copy()
                 self._rolling_voiced_evicted = max(self._last_scored_window_end - keep_cap, 0)
             else:
                 self._rolling_voiced = voiced.copy()
+                self._rolling_voiced_raw = voiced_raw.copy()
                 self._rolling_voiced_evicted = max(self._last_scored_window_end - voiced.size, 0)
             self._rolling_voiced_total = self._rolling_voiced_evicted + self._rolling_voiced.size
             self._next_window_start = max(self._next_window_start, self._rolling_voiced_evicted)
@@ -316,18 +509,36 @@ class LiveDetectionSession:
             self._total_voiced_seconds = max(
                 self._total_voiced_seconds, float(self._rolling_voiced_total) / float(TARGET_SAMPLE_RATE)
             )
-            return self._rolling_voiced, self._rolling_voiced_evicted, self._total_voiced_seconds, stats
+            return (
+                self._rolling_voiced,
+                self._rolling_voiced_raw,
+                self._rolling_voiced_evicted,
+                self._total_voiced_seconds,
+                stats,
+                raw_16k,
+                segments,
+            )
 
-        # Incremental step in Regime B: resample latest 8 s raw context ONCE, take only newly arrived delta
         new_raw_count = max(0, total_written - self._rolling_raw_cursor)
         self._rolling_raw_cursor = total_written
         if new_raw_count == 0:
-            return self._rolling_voiced, self._rolling_voiced_evicted, self._total_voiced_seconds, {"rms_dbfs_after": -120.0}
+            return (
+                self._rolling_voiced,
+                self._rolling_voiced_raw,
+                self._rolling_voiced_evicted,
+                self._total_voiced_seconds,
+                {"rms_dbfs_after": -120.0},
+                np.zeros(0, dtype=np.float32),
+                [],
+            )
 
         ctx_samples = min(raw.size, max(new_raw_count + self.input_sample_rate * 4, self.input_sample_rate * 8))
         raw_ctx = raw[-ctx_samples:]
+        raw_16k, _ = condition_mono_audio(
+            raw_ctx, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=False
+        )
         audio_16k, stats = condition_mono_audio(
-            raw_ctx, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE
+            raw_ctx, self.input_sample_rate, target_sr=TARGET_SAMPLE_RATE, normalize_rms=True
         )
         new_16k_count = min(
             audio_16k.size,
@@ -337,32 +548,122 @@ class LiveDetectionSession:
         _, segments, _ = extract_voiced_speech(audio_16k, sample_rate=TARGET_SAMPLE_RATE)
 
         new_parts = []
+        new_raw_parts = []
         for seg in segments:
             s = max(seg["start"], new_start_16k)
             e = seg["end"]
             if e > s:
                 new_parts.append(audio_16k[s:e])
+                new_raw_parts.append(raw_16k[s:e])
 
         if new_parts:
             delta_voiced = np.concatenate(new_parts).astype(np.float32)
+            delta_raw = np.concatenate(new_raw_parts).astype(np.float32)
             combined = np.concatenate([self._rolling_voiced, delta_voiced])
+            combined_raw = np.concatenate([self._rolling_voiced_raw, delta_raw])
             keep_cap = TARGET_SAMPLE_RATE * 12
             if combined.size > keep_cap:
                 drop = combined.size - keep_cap
                 self._rolling_voiced = combined[drop:].copy()
+                self._rolling_voiced_raw = combined_raw[drop:].copy()
                 self._rolling_voiced_evicted += drop
             else:
                 self._rolling_voiced = combined
+                self._rolling_voiced_raw = combined_raw
             self._rolling_voiced_total = self._rolling_voiced_evicted + self._rolling_voiced.size
             self._total_voiced_seconds = float(self._rolling_voiced_total) / float(TARGET_SAMPLE_RATE)
 
-        return self._rolling_voiced, self._rolling_voiced_evicted, self._total_voiced_seconds, stats
+        return (
+            self._rolling_voiced,
+            self._rolling_voiced_raw,
+            self._rolling_voiced_evicted,
+            self._total_voiced_seconds,
+            stats,
+            raw_16k,
+            segments,
+        )
+
+    def _assess_span_quality(
+        self,
+        raw_16k: np.ndarray,
+        segments: list[dict[str, int]],
+        voiced_rel_start: int,
+        voiced_rel_end: int,
+        voiced_raw_fallback: np.ndarray,
+    ) -> tuple[WindowQuality, list[dict[str, int]]]:
+        """Compute WindowQuality on the exact raw 16 kHz span matching a candidate voiced window."""
+        if not self._rolling_mode and raw_16k.size > 0 and segments:
+            s0, s1, rel_segs = _map_voiced_span_to_raw(segments, voiced_rel_start, voiced_rel_end, raw_16k.size)
+            span_raw = raw_16k[s0:s1]
+            if span_raw.size >= 512:
+                q = assess_window_quality(
+                    span_raw,
+                    sample_rate=TARGET_SAMPLE_RATE,
+                    vad_segments=rel_segs,
+                    calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+                    clipping_ratio_override=self._recent_raw_clip_ratio,
+                )
+                return q, rel_segs
+
+        # Regime B fallback: assess latest raw_16k context window + segments directly
+        if raw_16k.size >= 512:
+            tail = min(raw_16k.size, WINDOW_SAMPLES)
+            s0 = raw_16k.size - tail
+            rel_segs = [
+                {"start": max(0, seg["start"] - s0), "end": min(tail, seg["end"] - s0)}
+                for seg in segments
+                if seg["end"] > s0
+            ]
+            q = assess_window_quality(
+                raw_16k[s0:],
+                sample_rate=TARGET_SAMPLE_RATE,
+                vad_segments=rel_segs,
+                calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+                clipping_ratio_override=self._recent_raw_clip_ratio,
+            )
+            return q, rel_segs
+
+        q = assess_window_quality(
+            voiced_raw_fallback,
+            sample_rate=TARGET_SAMPLE_RATE,
+            vad_segments=[{"start": 0, "end": voiced_raw_fallback.size}],
+            calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+        )
+        return q, []
 
     def evaluate(self, *, force_flush: bool = False) -> dict:
-        """Run shared conditioning + VAD + sliding-window inference and return current live payload."""
+        """Run shared conditioning + VAD + capture quality gate + sliding-window inference."""
         with self._eval_lock:
-            voiced, base_offset, total_voiced_s, stats = self._extract_voiced_for_eval()
+            (
+                voiced,
+                voiced_raw,
+                base_offset,
+                total_voiced_s,
+                stats,
+                raw_16k,
+                segments,
+            ) = self._extract_voiced_for_eval()
             voiced_end_abs = base_offset + voiced.size
+
+            # Always assess latest raw 4 s window so UI shows real-time quality even during LISTENING/silence
+            if raw_16k.size >= 512:
+                tail = min(raw_16k.size, WINDOW_SAMPLES)
+                s0 = raw_16k.size - tail
+                tail_segs = [
+                    {"start": max(0, seg["start"] - s0), "end": min(tail, seg["end"] - s0)}
+                    for seg in segments
+                    if seg["end"] > s0
+                ]
+                latest_q = assess_window_quality(
+                    raw_16k[s0:],
+                    sample_rate=TARGET_SAMPLE_RATE,
+                    vad_segments=tail_segs,
+                    calibrated_noise_floor_dbfs=self.calibrated_noise_floor_dbfs,
+                    clipping_ratio_override=self._recent_raw_clip_ratio,
+                )
+                self._latest_quality = latest_q
+            else:
+                latest_q = self._latest_quality
 
             min_voiced_samples = int(round(self.config.min_voiced_seconds * TARGET_SAMPLE_RATE))
             new_windows_scored: list[dict] = []
@@ -370,8 +671,6 @@ class LiveDetectionSession:
             if voiced.size > 0:
                 # Case 1: Full unpadded sliding windows (>= 4.0375 s of voiced speech)
                 if voiced_end_abs >= WINDOW_SAMPLES and voiced.size >= WINDOW_SAMPLES:
-                    # If we previously emitted a single temporary tile-padded preview at 3.0-4.0 s,
-                    # replace the preview score cleanly so window 1 aligns with Upload [0:64600].
                     if self._has_early_preview_only:
                         prev_lock = self.engine._locked_label
                         self.engine.reset()
@@ -386,32 +685,47 @@ class LiveDetectionSession:
                     while start_abs + WINDOW_SAMPLES <= voiced_end_abs:
                         rel_start = start_abs - base_offset
                         win_audio = voiced[rel_start : rel_start + WINDOW_SAMPLES]
-                        w_entry = self._score_and_record(
+                        win_raw_fb = voiced_raw[rel_start : rel_start + WINDOW_SAMPLES]
+                        q, rel_segs = self._assess_span_quality(
+                            raw_16k, segments, rel_start, rel_start + WINDOW_SAMPLES, win_raw_fb
+                        )
+                        self._latest_quality = q
+                        w_entry = self._maybe_score_and_record(
                             win_audio,
+                            quality=q,
+                            vad_segments=rel_segs,
                             start_s=start_abs / float(TARGET_SAMPLE_RATE),
                             end_s=(start_abs + WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE),
                             voiced_s=(start_abs + WINDOW_SAMPLES) / float(TARGET_SAMPLE_RATE),
                             padded=False,
                         )
-                        new_windows_scored.append(w_entry)
+                        if w_entry is not None:
+                            new_windows_scored.append(w_entry)
                         self._last_scored_window_end = start_abs + WINDOW_SAMPLES
                         start_abs += HOP_SAMPLES
                         self._next_window_start = start_abs
 
-                    # On final flush, cover any remaining trailing voiced audio >= 0.5 s with an aligned full window
                     if force_flush and (voiced_end_abs - self._last_scored_window_end) >= (TARGET_SAMPLE_RATE // 2):
                         tail_start_abs = voiced_end_abs - WINDOW_SAMPLES
                         rel_start = tail_start_abs - base_offset
                         if rel_start >= 0:
                             win_audio = voiced[rel_start : rel_start + WINDOW_SAMPLES]
-                            w_entry = self._score_and_record(
+                            win_raw_fb = voiced_raw[rel_start : rel_start + WINDOW_SAMPLES]
+                            q, rel_segs = self._assess_span_quality(
+                                raw_16k, segments, rel_start, rel_start + WINDOW_SAMPLES, win_raw_fb
+                            )
+                            self._latest_quality = q
+                            w_entry = self._maybe_score_and_record(
                                 win_audio,
+                                quality=q,
+                                vad_segments=rel_segs,
                                 start_s=tail_start_abs / float(TARGET_SAMPLE_RATE),
                                 end_s=voiced_end_abs / float(TARGET_SAMPLE_RATE),
                                 voiced_s=total_voiced_s,
                                 padded=False,
                             )
-                            new_windows_scored.append(w_entry)
+                            if w_entry is not None:
+                                new_windows_scored.append(w_entry)
                             self._last_scored_window_end = voiced_end_abs
                             self._next_window_start = voiced_end_abs
 
@@ -433,33 +747,59 @@ class LiveDetectionSession:
                         and voiced_end_abs > self._last_scored_window_end + 800
                     )
                 ):
-                    if self._has_early_preview_only:
-                        self.engine.reset()
-                        self._window_history = []
-                        self._window_counter = 0
-                    padded_win = tile_pad_audio(voiced, WINDOW_SAMPLES)
-                    w_entry = self._score_and_record(
-                        padded_win,
-                        start_s=0.0,
-                        end_s=total_voiced_s,
-                        voiced_s=total_voiced_s,
-                        padded=True,
+                    q, rel_segs = self._assess_span_quality(
+                        raw_16k, segments, 0, voiced.size, voiced_raw
                     )
-                    new_windows_scored.append(w_entry)
-                    self._last_scored_window_end = voiced_end_abs
-                    self._has_early_preview_only = True
+                    self._latest_quality = q
+                    if not self.enable_quality_gate or q.passed_gate:
+                        if self._has_early_preview_only:
+                            self.engine.reset()
+                            self._window_history = []
+                            self._window_counter = 0
+                        padded_win = tile_pad_audio(voiced, WINDOW_SAMPLES)
+                        w_entry = self._maybe_score_and_record(
+                            padded_win,
+                            quality=q,
+                            vad_segments=rel_segs,
+                            start_s=0.0,
+                            end_s=total_voiced_s,
+                            voiced_s=total_voiced_s,
+                            padded=True,
+                        )
+                        if w_entry is not None:
+                            new_windows_scored.append(w_entry)
+                        self._last_scored_window_end = voiced_end_abs
+                        self._has_early_preview_only = True
+                    else:
+                        self._rejected_windows += 1
 
             # Optional opt-in debug save of exact 16 kHz voiced audio received by model
             if force_flush and self.debug_save_audio and voiced.size > 0 and self._debug_saved_path is None:
                 self._debug_saved_path = save_debug_audio(voiced, f"live_{self.session_id}")
 
-            snap: DecisionSnapshot = (
-                self.engine.finalize() if force_flush else self.engine.update_voiced_only(total_voiced_s)
-            )
+            q_active = self._latest_quality
+            if force_flush:
+                if q_active is not None:
+                    self.engine.update_voiced_only(
+                        total_voiced_s,
+                        quality_score=q_active.quality_score,
+                        quality_reason=q_active.reason_code,
+                        quality_message=q_active.user_message,
+                    )
+                snap: DecisionSnapshot = self.engine.finalize()
+            else:
+                snap = self.engine.update_voiced_only(
+                    total_voiced_s,
+                    quality_score=q_active.quality_score if q_active is not None else None,
+                    quality_reason=q_active.reason_code if q_active is not None else None,
+                    quality_message=q_active.user_message if q_active is not None else None,
+                )
+
             det_dict = snap.to_api_dict()
             det_dict["model"] = "DF-Arena 1B"
             det_dict["device"] = self.detector.device
             det_dict["window_results"] = list(self._window_history[-60:])
+            det_dict["rejected_windows"] = self._rejected_windows
             if self._debug_saved_path:
                 det_dict["debug_audio_path"] = self._debug_saved_path
 
@@ -473,25 +813,82 @@ class LiveDetectionSession:
                 "voiced_seconds": round(total_voiced_s, 2),
                 "buffered_seconds": round(self.buffer.buffered_seconds, 2),
                 "total_stream_seconds": round(self.buffer.total_written / float(self.input_sample_rate), 2),
-                "rms_dbfs": stats.get("rms_dbfs_after", -120.0),
+                "rms_dbfs": q_active.rms_dbfs if q_active is not None else stats.get("rms_dbfs_after", -120.0),
+                "quality": q_active.to_dict() if q_active is not None else None,
+                "transport": {
+                    "frames_received": self._frames_received,
+                    "frames_dropped": self._frames_dropped,
+                    "rejected_windows": self._rejected_windows,
+                    "enhancement_mode": self.config.enhancement_mode,
+                    "enhancement_applied_windows": self._enhancement_applied_count,
+                },
                 "new_windows": new_windows_scored,
                 "detection": det_dict,
             }
             return payload
 
-    def _score_and_record(
+    def _maybe_score_and_record(
         self,
         win_audio: np.ndarray,
         *,
+        quality: WindowQuality,
+        vad_segments: list[dict[str, int]],
         start_s: float,
         end_s: float,
         voiced_s: float,
         padded: bool,
-    ) -> dict:
-        scored = self.detector.score_window(win_audio)
+    ) -> Optional[dict]:
+        """Gate window by capture quality, apply configured enhancement if active, and score via DF-Arena 1B."""
+        if self.enable_quality_gate and not quality.passed_gate:
+            self._rejected_windows += 1
+            self.engine.update_voiced_only(
+                voiced_s,
+                quality_score=quality.quality_score,
+                quality_reason=quality.reason_code,
+                quality_message=quality.user_message,
+            )
+            logger.info(
+                json.dumps(
+                    {
+                        "event": "live_window_rejected",
+                        "session_id": self.session_id,
+                        "start_s": round(start_s, 2),
+                        "end_s": round(end_s, 2),
+                        "reason_code": quality.reason_code,
+                        "quality_score": quality.quality_score,
+                        "snr_db": quality.snr_db,
+                        "rms_dbfs": quality.rms_dbfs,
+                        "clipping_ratio": quality.clipping_ratio,
+                    }
+                )
+            )
+            return None
+
+        proc_audio, was_enhanced = apply_configured_enhancement(
+            win_audio,
+            mode=self.config.enhancement_mode,
+            quality=quality,
+            snr_threshold_db=self.config.enhancement_snr_threshold_db,
+            min_flatness=self.config.enhancement_min_flatness,
+            min_bandwidth_hz=self.config.enhancement_min_bandwidth_hz,
+            sr=TARGET_SAMPLE_RATE,
+            vad_segments=vad_segments if not padded else None,
+        )
+        if was_enhanced:
+            self._enhancement_applied_count += 1
+
+        scored = self.detector.score_window(proc_audio)
         p_ai = scored["ai_probability"]
         p_gen = scored["genuine_probability"]
-        snap = self.engine.update(p_ai, voiced_seconds=voiced_s)
+        snap = self.engine.update(
+            p_ai,
+            voiced_seconds=voiced_s,
+            quality_weight=quality.weight if self.enable_quality_gate else 1.0,
+            quality_score=quality.quality_score if self.enable_quality_gate else 1.0,
+            snr_db=quality.snr_db,
+            quality_reason=quality.reason_code,
+            quality_message=quality.user_message,
+        )
         self._window_counter += 1
 
         entry = {
@@ -506,6 +903,11 @@ class LiveDetectionSession:
             "logits": scored["logits"],
             "latency_ms": scored["latency_ms"],
             "padded": bool(padded),
+            "quality_score": round(quality.quality_score * 100.0, 1),
+            "quality_weight": round(quality.weight, 3),
+            "snr_db": quality.snr_db,
+            "quality_reason": quality.reason_code,
+            "enhanced": bool(was_enhanced),
         }
         self._window_history.append(entry)
 
@@ -524,6 +926,10 @@ class LiveDetectionSession:
                     "median_pct": round(snap.median_probability * 100.0, 2),
                     "aggregate_pct": entry["aggregate_ai_probability"],
                     "threshold_pct": round(self.config.threshold * 100.0, 2),
+                    "quality_pct": entry["quality_score"],
+                    "snr_db": quality.snr_db,
+                    "quality_reason": quality.reason_code,
+                    "enhanced": bool(was_enhanced),
                     "label": snap.label,
                     "latency_ms": scored["latency_ms"],
                 }

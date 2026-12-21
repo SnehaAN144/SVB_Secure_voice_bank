@@ -199,6 +199,8 @@ async def live_detect_websocket(websocket: WebSocket):
                 "threshold": round(session.config.threshold * 100.0, 2),
                 "window_seconds": session.config.window_seconds,
                 "hop_seconds": session.config.hop_seconds,
+                "enhancement_mode": session.config.enhancement_mode,
+                "browser_dsp": session.config.browser_dsp,
             }
         )
 
@@ -237,11 +239,17 @@ async def live_detect_websocket(websocket: WebSocket):
                         ch = int(ctrl.get("channels", 1))
                         fmt = str(ctrl.get("format", "f32"))
                         dbg = ctrl.get("debug_save_audio")
+                        amb = ctrl.get("ambient_noise_dbfs")
+                        dev_lbl = ctrl.get("device_label")
+                        trk_cfg = ctrl.get("track_settings")
                         session.reconfigure(
                             sample_rate=sr,
                             channels=ch,
                             pcm_format=fmt,
                             debug_save_audio=bool(dbg) if dbg is not None else None,
+                            calibrated_noise_floor_dbfs=float(amb) if amb is not None else None,
+                            device_label=str(dev_lbl) if dev_lbl is not None else None,
+                            track_settings=trk_cfg if isinstance(trk_cfg, dict) else None,
                         )
                         await safe_send(
                             {
@@ -252,6 +260,8 @@ async def live_detect_websocket(websocket: WebSocket):
                                 "format": session.pcm_format,
                                 "min_voiced_seconds": session.config.min_voiced_seconds,
                                 "threshold": round(session.config.threshold * 100.0, 2),
+                                "enhancement_mode": session.config.enhancement_mode,
+                                "ambient_noise_dbfs": session.calibrated_noise_floor_dbfs,
                             }
                         )
                     elif msg_type == "flush":

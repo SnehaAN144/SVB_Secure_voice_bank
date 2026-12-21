@@ -52,6 +52,17 @@ class CalibrationConfig:
     min_window_seconds: float = 2.0
     confirm_flip_windows: int = 3
     calibration_source: str = "default"
+    # Capture quality & evidence-based enhancement configuration
+    enhancement_mode: str = "none"  # none | highpass_dc | stationary_spectral_gate | mmse_lsa
+    enhancement_snr_threshold_db: float = 13.5
+    enhancement_min_flatness: float = 0.0
+    enhancement_min_bandwidth_hz: float = 6800.0
+    browser_dsp: Optional[dict] = None
+    quality_weighting_enabled: bool = True
+    quality_low_threshold: float = 0.72
+    quality_uncertain_widen_max: float = 0.06
+    best_segment_snr_spread_db: float = 4.0
+    best_segment_boost: float = 1.75
 
     def for_mode(self, mode: str = "live") -> "CalibrationConfig":
         """Return a mode-specific config when separate upload/live thresholds are configured."""
@@ -81,6 +92,16 @@ class CalibrationConfig:
             min_window_seconds=self.min_window_seconds,
             confirm_flip_windows=self.confirm_flip_windows,
             calibration_source=self.calibration_source,
+            enhancement_mode=self.enhancement_mode,
+            enhancement_snr_threshold_db=self.enhancement_snr_threshold_db,
+            enhancement_min_flatness=self.enhancement_min_flatness,
+            enhancement_min_bandwidth_hz=self.enhancement_min_bandwidth_hz,
+            browser_dsp=self.browser_dsp,
+            quality_weighting_enabled=self.quality_weighting_enabled,
+            quality_low_threshold=self.quality_low_threshold,
+            quality_uncertain_widen_max=self.quality_uncertain_widen_max,
+            best_segment_snr_spread_db=self.best_segment_snr_spread_db,
+            best_segment_boost=self.best_segment_boost,
         )
 
     @classmethod
@@ -123,6 +144,9 @@ class DecisionSnapshot:
     uncertain_high: float
     hysteresis_margin: float
     reason: str
+    quality_score: float = 1.0
+    quality_reason: str = "OK"
+    quality_message: Optional[str] = None
 
     def to_api_dict(self) -> dict:
         return {
@@ -149,12 +173,34 @@ class DecisionSnapshot:
                 round(self.uncertain_high * 100.0, 2),
             ],
             "hysteresis_margin": round(self.hysteresis_margin * 100.0, 2),
+            "quality_score": round(self.quality_score * 100.0, 1),
+            "quality_reason": self.quality_reason,
+            "quality_message": self.quality_message,
             "reason": self.reason,
         }
 
 
+def _weighted_median(values: list[float], weights: list[float]) -> float:
+    """Compute weighted median; equals exact numpy median when all weights are equal."""
+    if not values:
+        return 0.0
+    if len(values) == 1:
+        return float(values[0])
+    w = np.asarray(weights, dtype=np.float64)
+    if float(np.max(w) - np.min(w)) < 1e-9 or float(np.sum(w)) <= 0.0:
+        return float(np.median(values))
+    v = np.asarray(values, dtype=np.float64)
+    order = np.argsort(v)
+    v_sorted = v[order]
+    w_sorted = w[order]
+    cum = np.cumsum(w_sorted) / float(np.sum(w_sorted))
+    idx = int(np.searchsorted(cum, 0.5))
+    idx = min(max(idx, 0), v_sorted.size - 1)
+    return float(v_sorted[idx])
+
+
 class TemporalDecisionEngine:
-    """Temporal smoother + hysteresis state machine for live and upload scoring."""
+    """Quality-weighted temporal smoother + hysteresis state machine for live and upload scoring."""
 
     def __init__(self, config: Optional[CalibrationConfig] = None):
         self.config = config or CalibrationConfig.load()
@@ -162,44 +208,118 @@ class TemporalDecisionEngine:
 
     def reset(self) -> None:
         self._scores: list[float] = []
-        self._recent: deque[float] = deque(maxlen=max(1, int(self.config.median_window)))
+        # Each entry in _recent: (ai_prob, quality_weight, quality_score, snr_db)
+        self._recent: deque[tuple[float, float, float, float]] = deque(
+            maxlen=max(1, int(self.config.median_window))
+        )
         self._ema: Optional[float] = None
         self._locked_label: Optional[str] = None
         self._opposite_streak: int = 0
         self._last_reason: str = ""
         self._voiced_seconds: float = 0.0
+        self._latest_quality_score: float = 1.0
+        self._latest_quality_reason: str = "OK"
+        self._latest_quality_message: Optional[str] = None
 
-    def update_voiced_only(self, voiced_seconds: float) -> DecisionSnapshot:
-        """Update accumulated voiced duration without mutating hysteresis streak."""
+    def update_voiced_only(
+        self,
+        voiced_seconds: float,
+        *,
+        quality_score: Optional[float] = None,
+        quality_reason: Optional[str] = None,
+        quality_message: Optional[str] = None,
+    ) -> DecisionSnapshot:
+        """Update accumulated voiced duration & active quality feedback without mutating hysteresis streak."""
         self._voiced_seconds = max(self._voiced_seconds, float(voiced_seconds))
+        if quality_score is not None:
+            self._latest_quality_score = float(np.clip(quality_score, 0.0, 1.0))
+        if quality_reason is not None:
+            self._latest_quality_reason = str(quality_reason)
+        if quality_message is not None:
+            self._latest_quality_message = str(quality_message)
         return self.current_snapshot(force_resolve=False)
 
-    def update(self, window_ai_prob: float, voiced_seconds: float) -> DecisionSnapshot:
-        """Ingest one new window AI probability in [0, 1] and updated voiced duration."""
+    def update(
+        self,
+        window_ai_prob: float,
+        voiced_seconds: float,
+        *,
+        quality_weight: float = 1.0,
+        quality_score: float = 1.0,
+        snr_db: float = 25.0,
+        quality_reason: str = "OK",
+        quality_message: Optional[str] = None,
+    ) -> DecisionSnapshot:
+        """Ingest one passing window AI probability in [0, 1] with its capture quality metadata."""
         p = float(np.clip(window_ai_prob, 0.0, 1.0))
+        qw = float(np.clip(quality_weight, 0.05, 1.0)) if self.config.quality_weighting_enabled else 1.0
+        qs = float(np.clip(quality_score, 0.0, 1.0))
         self._voiced_seconds = max(self._voiced_seconds, float(voiced_seconds))
+        self._latest_quality_score = qs
+        self._latest_quality_reason = str(quality_reason or "OK")
+        self._latest_quality_message = quality_message
+
         self._scores.append(p)
-        self._recent.append(p)
+        self._recent.append((p, qw, qs, float(snr_db)))
 
         if self._ema is None:
             self._ema = p
         else:
             alpha = float(self.config.ema_alpha)
-            self._ema = alpha * p + (1.0 - alpha) * self._ema
+            # Clean windows (qw=1.0) use exact alpha; noisy windows have reduced influence on EMA
+            alpha_eff = float(np.clip(alpha * qw, 0.05, 0.50))
+            self._ema = alpha_eff * p + (1.0 - alpha_eff) * self._ema
 
         self._advance_live_state()
         return self.current_snapshot(force_resolve=False)
 
     def finalize(self) -> DecisionSnapshot:
-        """Produce final converged decision following the smoothed score (Upload & Live Stop)."""
+        """Produce final converged decision following the smoothed, quality-weighted score."""
         return self.current_snapshot(force_resolve=True)
+
+    def _effective_uncertain_band(self) -> tuple[float, float, float]:
+        """Return ``(uncertain_low, uncertain_high, mean_recent_quality)``."""
+        cfg = self.config
+        if not self._recent:
+            q_avg = self._latest_quality_score
+        else:
+            q_avg = float(np.mean([item[2] for item in self._recent]))
+
+        if cfg.quality_weighting_enabled and q_avg < cfg.quality_low_threshold:
+            extra = min(
+                float(cfg.quality_uncertain_widen_max),
+                (cfg.quality_low_threshold - q_avg) * 0.16,
+            )
+        else:
+            extra = 0.0
+
+        u_low = max(0.02, cfg.uncertain_low - extra)
+        u_high = min(0.98, cfg.uncertain_high + extra)
+        return u_low, u_high, float(np.clip(q_avg, 0.0, 1.0))
 
     def _compute_aggregate(self) -> tuple[float, float, float]:
         if not self._scores:
             return 0.0, 0.0, 0.0
         ema = float(self._ema if self._ema is not None else self._scores[-1])
-        med = float(np.median(list(self._recent)))
-        # Combine EMA + rolling median for fast convergence + single-window outlier immunity.
+        items = list(self._recent)
+        probs = [x[0] for x in items]
+        weights = [x[1] for x in items]
+        snrs = [x[3] for x in items]
+
+        # Best-segment preference: when >=4 windows exist with real SNR spread,
+        # boost the cleanest top-half SNR segments over noisy windows.
+        if (
+            self.config.quality_weighting_enabled
+            and len(items) >= 4
+            and (max(snrs) - min(snrs)) >= self.config.best_segment_snr_spread_db
+        ):
+            snr_med = float(np.median(snrs))
+            weights = [
+                w * (self.config.best_segment_boost if snr >= snr_med else 1.0)
+                for w, snr in zip(weights, snrs)
+            ]
+
+        med = _weighted_median(probs, weights)
         agg = 0.5 * ema + 0.5 * med
         return ema, med, float(np.clip(agg, 0.0, 1.0))
 
@@ -220,6 +340,7 @@ class TemporalDecisionEngine:
             return
 
         _, _, agg = self._compute_aggregate()
+        u_low, u_high, _ = self._effective_uncertain_band()
         desired = LABEL_AI if agg >= cfg.threshold else LABEL_HUMAN
 
         can_be_uncertain = (
@@ -228,10 +349,10 @@ class TemporalDecisionEngine:
         )
 
         if self._locked_label is None:
-            if can_be_uncertain and (cfg.uncertain_low <= agg <= cfg.uncertain_high):
+            if can_be_uncertain and (u_low <= agg <= u_high):
                 self._last_reason = (
-                    f"Score {agg*100:.1f}% is inside narrow uncertain band "
-                    f"[{cfg.uncertain_low*100:.1f}%, {cfg.uncertain_high*100:.1f}%]; gathering more speech."
+                    f"Score {agg*100:.1f}% is inside uncertain band "
+                    f"[{u_low*100:.1f}%, {u_high*100:.1f}%]; gathering cleaner speech."
                 )
                 return
             self._locked_label = desired
@@ -288,10 +409,17 @@ class TemporalDecisionEngine:
         n_win = len(self._scores)
         voiced = self._voiced_seconds
         progress = float(np.clip(voiced / max(cfg.min_voiced_seconds, 1e-6), 0.0, 1.0))
+        u_low, u_high, q_avg = self._effective_uncertain_band()
 
-        # Gate 1: Minimum voiced audio before any verdict (unless finalize with >= min_window_seconds)
+        # Gate 1: Minimum voiced audio & at least 1 quality-passing window before any verdict
         min_req = cfg.min_window_seconds if force_resolve else cfg.min_voiced_seconds
         if n_win == 0 or voiced < min_req:
+            if self._latest_quality_reason not in ("OK", "NO_SPEECH") and self._latest_quality_message:
+                listen_reason = f"Listening... {self._latest_quality_message}"
+            else:
+                listen_reason = (
+                    f"Listening... collected {voiced:.1f}s / {cfg.min_voiced_seconds:.1f}s of clean voiced speech."
+                )
             return DecisionSnapshot(
                 label=LABEL_LISTENING,
                 verdict=VERDICT_MAP[LABEL_LISTENING],
@@ -307,10 +435,13 @@ class TemporalDecisionEngine:
                 listening_progress=progress,
                 windows_scored=n_win,
                 threshold=cfg.threshold,
-                uncertain_low=cfg.uncertain_low,
-                uncertain_high=cfg.uncertain_high,
+                uncertain_low=u_low,
+                uncertain_high=u_high,
                 hysteresis_margin=cfg.hysteresis_margin,
-                reason=f"Listening... collected {voiced:.1f}s / {cfg.min_voiced_seconds:.1f}s of voiced speech.",
+                reason=listen_reason,
+                quality_score=q_avg,
+                quality_reason=self._latest_quality_reason,
+                quality_message=self._latest_quality_message,
             )
 
         ema, med, agg = self._compute_aggregate()
@@ -318,8 +449,7 @@ class TemporalDecisionEngine:
         peak_p = float(max(self._scores))
 
         if force_resolve:
-            # Final converged verdict ALWAYS follows the smoothed (aggregated) score.
-            # Early windows must never override converged evidence on finalize().
+            # Final converged verdict ALWAYS follows the smoothed, quality-weighted score.
             label = LABEL_AI if agg >= cfg.threshold else LABEL_HUMAN
             self._locked_label = label
             self._opposite_streak = 0
@@ -334,11 +464,11 @@ class TemporalDecisionEngine:
                     voiced < cfg.resolve_uncertain_voiced_seconds
                     and n_win < cfg.resolve_uncertain_min_windows
                 )
-                if can_be_uncertain and (cfg.uncertain_low <= agg <= cfg.uncertain_high):
+                if can_be_uncertain and (u_low <= agg <= u_high):
                     label = LABEL_UNCERTAIN
                     reason = self._last_reason or (
-                        f"Score {agg*100:.1f}% is inside narrow uncertain band "
-                        f"[{cfg.uncertain_low*100:.1f}%, {cfg.uncertain_high*100:.1f}%]; gathering more speech."
+                        f"Score {agg*100:.1f}% is inside uncertain band "
+                        f"[{u_low*100:.1f}%, {u_high*100:.1f}%]; gathering cleaner speech."
                     )
                 else:
                     label = LABEL_AI if agg >= cfg.threshold else LABEL_HUMAN
@@ -356,12 +486,19 @@ class TemporalDecisionEngine:
                 )
 
         if label == LABEL_AI:
-            confidence = agg
+            raw_conf = agg
         elif label == LABEL_HUMAN:
-            confidence = 1.0 - agg
+            raw_conf = 1.0 - agg
         else:
-            # Distance from boundary scaled down in uncertain zone
-            confidence = 0.5 + abs(agg - cfg.threshold)
+            raw_conf = 0.5 + abs(agg - cfg.threshold)
+
+        # Scale displayed confidence honestly when audio quality is degraded
+        if cfg.quality_weighting_enabled and q_avg < 0.85 and label in (LABEL_AI, LABEL_HUMAN):
+            confidence = raw_conf * (0.65 + 0.35 * q_avg)
+            if self._latest_quality_reason != "OK":
+                reason = f"{reason} (Capture quality: {self._latest_quality_reason}; confidence adjusted.)"
+        else:
+            confidence = raw_conf
 
         return DecisionSnapshot(
             label=label,
@@ -378,8 +515,11 @@ class TemporalDecisionEngine:
             listening_progress=progress,
             windows_scored=n_win,
             threshold=cfg.threshold,
-            uncertain_low=cfg.uncertain_low,
-            uncertain_high=cfg.uncertain_high,
+            uncertain_low=u_low,
+            uncertain_high=u_high,
             hysteresis_margin=cfg.hysteresis_margin,
             reason=reason,
+            quality_score=q_avg,
+            quality_reason=self._latest_quality_reason,
+            quality_message=self._latest_quality_message,
         )
