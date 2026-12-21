@@ -1195,7 +1195,7 @@ function LiveDetector({ embedded = false } = {}) {
                     </p>
                 </div>
 
-                {isAI && detectionResult?.reason?.includes("lower confidence") && (
+                {!isUncertain && detectionResult?.confidence <= 50 && detectionResult?.reason && (
                     <p role="status">{detectionResult.reason}</p>
                 )}
                 {/* SCORE */}

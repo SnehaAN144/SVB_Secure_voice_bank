@@ -33,18 +33,23 @@ def protect(snap, risk, poor, rule, final):
         return snap
     rule = {**DEFAULT_RULE, **(rule or {})}
     suspect = risk >= rule["cutoff"]
+    ambiguous = snap.label == LABEL_HUMAN and snap.ai_probability >= rule.get(
+        "human_caution_from", 1.0
+    )
     single = final and snap.windows_scored < 2
-    if not (suspect or poor or single):
+    if not (suspect or poor or single or ambiguous):
         return snap
     reason = (
         "Possible speaker playback, lower confidence."
         if suspect
         else "Poor capture quality."
         if poor
+        else "Score overlaps simulated speaker playback."
+        if ambiguous
         else "Only one usable window."
     )
     reason += " Speak longer, move closer in a quiet room or upload the original audio."
-    if snap.label == LABEL_HUMAN or single:
+    if (snap.label == LABEL_HUMAN and (suspect or poor)) or single:
         snap = replace(snap, label=LABEL_UNCERTAIN, verdict=LABEL_UNCERTAIN)
     return replace(
         snap,

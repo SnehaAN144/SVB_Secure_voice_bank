@@ -1,7 +1,7 @@
 {
   "threshold": 0.312,
-  "upload_threshold": null,
-  "live_threshold": null,
+  "upload_threshold": 0.312,
+  "live_threshold": 0.312,
   "uncertain_low": 0.277,
   "uncertain_high": 0.347,
   "hysteresis_margin": 0.06,
@@ -28,5 +28,15 @@
   "quality_low_threshold": 0.72,
   "quality_uncertain_widen_max": 0.06,
   "best_segment_snr_spread_db": 4.0,
-  "best_segment_boost": 1.75
+  "best_segment_boost": 1.75,
+  "replay_threshold": 0.312,
+  "replay_rule": {
+    "bandwidth_hz": 4200,
+    "high_ratio": 0.0015,
+    "echo": 0.58,
+    "snr_db": 12,
+    "cutoff": 0.7,
+    "confidence_cap": 0.5,
+    "human_caution_from": 0.205
+  }
 }

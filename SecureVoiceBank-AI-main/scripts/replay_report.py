@@ -97,6 +97,10 @@ def fit(rows):
             candidate_BA_AI=rate(data, t, field),
         )
 
+    # Conservative display guard only. Never promote a score to AI using this margin.
+    margin = (cfg["uncertain_high"] - cfg["uncertain_low"]) / 2
+    caution = round(max(0, results["replay"]["candidate"] - margin), 4)
+
     # Test routed thresholds with the mandatory abstention policy held fixed.
     def compare(data, candidate):
         adjusted = []
@@ -143,7 +147,7 @@ def fit(rows):
             else improves([item["global_BA_AI"], item["candidate_BA_AI"]])
         )
         cfg[name + "_threshold"] = item["candidate"] if accepted else base
-    cfg["replay_rule"] = DEFAULT_RULE
+    cfg["replay_rule"] = dict(DEFAULT_RULE, human_caution_from=caution)
     CONFIG.write_text(json.dumps(cfg, indent=2) + "\n")
     (OUT / "thresholds.json").write_text(json.dumps(results, indent=2))
     print(results)

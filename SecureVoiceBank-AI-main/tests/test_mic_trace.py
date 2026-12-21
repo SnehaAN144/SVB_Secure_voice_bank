@@ -54,3 +54,7 @@ class TraceTest(unittest.TestCase):
         self.assertEqual(protected.label, "UNCERTAIN")
         self.assertLessEqual(protected.confidence, 0.5)
         self.assertAlmostEqual(protected.ai_probability, 0.23)
+        # High-bandwidth playback may pass every quality check.
+        self.assertLessEqual(
+            protect(snap, 0, False, engine.config.replay_rule, True).confidence, 0.5
+        )
