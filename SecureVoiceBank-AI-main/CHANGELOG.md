@@ -1,5 +1,19 @@
 # Changelog — Live Microphone Detection & Unified Audio Pipeline
 
+## v3 Capture Quality Layer, Microphone Setup & Evidence-Based Enhancement (2026-12-21)
+
+### Audit & Findings (`docs/mic_audit.md`, `docs/mic_eval.md`)
+1. **Real Chrome Hardware & Capture Audit (`docs/mic_audit.md`):** Real laptop `Microphone Array (Intel Smart Sound)` granted `48 kHz`, `channelCount: 2` even when `1` was requested (causing dual-mic comb-filtering under naive `(L+R)/2` worklet averaging) and shared `groupId` with built-in Realtek speakers (feedback risk). Live streams lacked sequence numbers, true dBFS metering, ambient noise calibration, and per-window capture quality gating.
+2. **Evidence-Based Enhancement A/B Benchmark (`scripts/ab_test_enhancement.py`, `val` split only):**
+   - **Real Chrome WebRTC DSP (Option B):** `noiseSuppression` narrowed the AI-vs-Human score margin by 66 points on 10 dB noise (`ai_0000: 99.5% → 56.5%`, `human_0001: 4.3% → 27.2%`); `NS+EC+AGC` flipped clean human speech to false AI (`46.0%`). All browser DSP flags remain `false`.
+   - **Server Enhancement (Options A/C/D/E):** Bandwidth-guarded `stationary_spectral_gate` applied **only** to full-band low-SNR windows (`snr_db < 13.5 dB` and `bandwidth_hz >= 6800 Hz`) beat all alternatives on validation (`10 dB`: `+4.3%`, `5 dB`: `+10.9%`) without hurting clean audio or band-limited speaker replay.
+
+### Changes Implemented
+- **Backend Capture Quality Layer (`SecureVoiceBank-Backend/audio/quality.py`, `audio/enhancement.py`, `audio/live_stream.py`, `api/live_detection.py`):** Per-window pre-normalization RMS/peak dBFS, raw native-PCM clipping ratio, VAD noise floor & SNR, speech/continuity ratio, spectral flatness, `-42 dB` bandwidth & band roll-off, blind echo/reverb score, and music/claps/typing non-speech rejection. Hard-gates bad windows (holding `Listening...` with specific guidance), supports `"SVB1"` 16-byte sequence-numbered PCM framing (detecting dropped frames), and runs delay-aligned stereo MRC downmix on 2-ch capture.
+- **Quality-Weighted Best-Segment Decision (`SecureVoiceBank-Backend/audio/decision.py`, `config/calibration.json`):** Quality-weighted EMA + best-segment SNR-boosted median (`1.75×` when SNR spread `>= 4 dB`), dynamic uncertain-band widening (`+6%` max) and honest confidence scaling under low capture quality; locked threshold `0.312` (`val` BA `82.6%`) with `stationary_spectral_gate` enabled for low-SNR full-band windows.
+- **Frontend Mic Setup & Live Quality UI (`SecureVoiceBank-Demo/src/utils/microphone.js`, `pcm-recorder-worklet.js`, `components/LiveDetector.jsx`, `index.css`):** Added input device selector (persisted in `localStorage` with hot-plug updates), 2-second quiet room noise-floor calibration, calibrated dBFS peak/RMS meter + `CLIP!` alert, feedback-loop protection (`groupId` check + auto-pause of active page media), `"SVB1"` sequence-framed worklet transport, and live quality/SNR/reason-code strip.
+- **Verification (`tests/test_capture_quality_unit.py`, `scripts/eval_mic_test.py`, `docs/mic_eval.md`):** Added 9 unit tests covering every quality metric, gate, segment weighting, drop counter, and enhancement guard (`9/9 OK`); re-verified `test_live_pipeline_unit.py` (`11/11 OK`) and `test_live_integration_parity.py` (`5/5 OK`, `0.00%` parity); single-shot held-out evaluation improved ITW test balanced accuracy by `+10.0%` at `10 dB` (`85.0% → 95.0%`) and `+12.5%` at `5 dB` (`67.5% → 80.0%`) and own-mic `5 dB` by `+16.7%` (`33.3% → 50.0%`) with `0.0%` uncertain rate and zero upload regression.
+
 ## v2 Recalibration & Decision Logic Fix (2026-12-21)
 
 ### Root Causes & Fixes

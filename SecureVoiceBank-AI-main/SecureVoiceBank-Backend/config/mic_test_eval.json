@@ -1,0 +1,925 @@
+{
+  "timestamp": "2026-12-21 08:34:21",
+  "device": "cuda:0",
+  "locked_config": {
+    "threshold": 0.312,
+    "uncertain_low": 0.277,
+    "uncertain_high": 0.347,
+    "hysteresis_margin": 0.06,
+    "enhancement_mode": "stationary_spectral_gate",
+    "enhancement_snr_threshold_db": 13.5,
+    "enhancement_min_bandwidth_hz": 6800.0,
+    "browser_dsp": {
+      "echoCancellation": false,
+      "noiseSuppression": false,
+      "autoGainControl": false
+    },
+    "quality_weighting_enabled": true,
+    "quality_low_threshold": 0.72,
+    "quality_uncertain_widen_max": 0.06
+  },
+  "before": {
+    "itw": {
+      "upload_clean": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 1.0,
+        "bal_acc": 1.0,
+        "ai_rec": 1.0,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 4.04,
+        "avg_quality": 1.0
+      },
+      "clean": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 1.0,
+        "bal_acc": 1.0,
+        "ai_rec": 1.0,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.67,
+        "avg_quality": 0.983
+      },
+      "noise_20db": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 1.0,
+        "bal_acc": 1.0,
+        "ai_rec": 1.0,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.67,
+        "avg_quality": 0.966
+      },
+      "noise_10db": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 0.85,
+        "bal_acc": 0.85,
+        "ai_rec": 1.0,
+        "hu_rec": 0.7,
+        "precision": 0.7692,
+        "f1": 0.8696,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            14,
+            6
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.65,
+        "avg_quality": 0.82
+      },
+      "noise_5db": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 0.675,
+        "bal_acc": 0.675,
+        "ai_rec": 1.0,
+        "hu_rec": 0.35,
+        "precision": 0.6061,
+        "f1": 0.7547,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            7,
+            13
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.67,
+        "avg_quality": 0.72
+      },
+      "speaker_replay": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 0.95,
+        "bal_acc": 0.95,
+        "ai_rec": 0.9,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 0.9474,
+        "auc": 0.99,
+        "eer": 0.05,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            2,
+            18
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.63,
+        "avg_quality": 0.861
+      }
+    },
+    "own": {
+      "upload_clean": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.8333,
+        "bal_acc": 0.8333,
+        "ai_rec": 1.0,
+        "hu_rec": 0.6667,
+        "precision": 0.75,
+        "f1": 0.8571,
+        "auc": 0.8889,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            3
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 4.04,
+        "avg_quality": 1.0
+      },
+      "clean": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.8333,
+        "bal_acc": 0.8333,
+        "ai_rec": 1.0,
+        "hu_rec": 0.6667,
+        "precision": 0.75,
+        "f1": 0.8571,
+        "auc": 0.8889,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            3
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.41,
+        "avg_quality": 0.972
+      },
+      "noise_20db": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.6667,
+        "bal_acc": 0.6667,
+        "ai_rec": 0.6667,
+        "hu_rec": 0.6667,
+        "precision": 0.6667,
+        "f1": 0.6667,
+        "auc": 0.6667,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.58,
+        "avg_quality": 0.948
+      },
+      "noise_10db": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.5,
+        "bal_acc": 0.5,
+        "ai_rec": 0.6667,
+        "hu_rec": 0.3333,
+        "precision": 0.5,
+        "f1": 0.5714,
+        "auc": 0.6667,
+        "eer": 0.3333,
+        "cm": [
+          [
+            1,
+            2
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.42,
+        "avg_quality": 0.835
+      },
+      "noise_5db": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.3333,
+        "bal_acc": 0.3333,
+        "ai_rec": 0.3333,
+        "hu_rec": 0.3333,
+        "precision": 0.3333,
+        "f1": 0.3333,
+        "auc": 0.3333,
+        "eer": 0.8333,
+        "cm": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.34,
+        "avg_quality": 0.747
+      },
+      "speaker_replay": {
+        "n_total": 6,
+        "n_scored": 5,
+        "accuracy": 0.6,
+        "bal_acc": 0.5833,
+        "ai_rec": 0.5,
+        "hu_rec": 0.6667,
+        "precision": 0.5,
+        "f1": 0.5,
+        "auc": 0.8333,
+        "eer": 0.4167,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "unc_rate": 0.1667,
+        "fv_med_s": 3.38,
+        "avg_quality": 0.848
+      }
+    }
+  },
+  "after": {
+    "itw": {
+      "upload_clean": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 1.0,
+        "bal_acc": 1.0,
+        "ai_rec": 1.0,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 4.04,
+        "avg_quality": 1.0
+      },
+      "clean": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 1.0,
+        "bal_acc": 1.0,
+        "ai_rec": 1.0,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.67,
+        "avg_quality": 0.983
+      },
+      "noise_20db": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 1.0,
+        "bal_acc": 1.0,
+        "ai_rec": 1.0,
+        "hu_rec": 1.0,
+        "precision": 1.0,
+        "f1": 1.0,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            20,
+            0
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.67,
+        "avg_quality": 0.966
+      },
+      "noise_10db": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 0.95,
+        "bal_acc": 0.95,
+        "ai_rec": 1.0,
+        "hu_rec": 0.9,
+        "precision": 0.9091,
+        "f1": 0.9524,
+        "auc": 0.9975,
+        "eer": 0.05,
+        "cm": [
+          [
+            18,
+            2
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.63,
+        "avg_quality": 0.82
+      },
+      "noise_5db": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 0.8,
+        "bal_acc": 0.8,
+        "ai_rec": 1.0,
+        "hu_rec": 0.6,
+        "precision": 0.7143,
+        "f1": 0.8333,
+        "auc": 1.0,
+        "eer": 0.0,
+        "cm": [
+          [
+            12,
+            8
+          ],
+          [
+            0,
+            20
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.63,
+        "avg_quality": 0.72
+      },
+      "speaker_replay": {
+        "n_total": 40,
+        "n_scored": 40,
+        "accuracy": 0.925,
+        "bal_acc": 0.925,
+        "ai_rec": 0.9,
+        "hu_rec": 0.95,
+        "precision": 0.9474,
+        "f1": 0.9231,
+        "auc": 0.9875,
+        "eer": 0.05,
+        "cm": [
+          [
+            19,
+            1
+          ],
+          [
+            2,
+            18
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.63,
+        "avg_quality": 0.861
+      }
+    },
+    "own": {
+      "upload_clean": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.8333,
+        "bal_acc": 0.8333,
+        "ai_rec": 1.0,
+        "hu_rec": 0.6667,
+        "precision": 0.75,
+        "f1": 0.8571,
+        "auc": 0.8889,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            3
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 4.04,
+        "avg_quality": 1.0
+      },
+      "clean": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.8333,
+        "bal_acc": 0.8333,
+        "ai_rec": 1.0,
+        "hu_rec": 0.6667,
+        "precision": 0.75,
+        "f1": 0.8571,
+        "auc": 0.8889,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            0,
+            3
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.41,
+        "avg_quality": 0.972
+      },
+      "noise_20db": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.6667,
+        "bal_acc": 0.6667,
+        "ai_rec": 0.6667,
+        "hu_rec": 0.6667,
+        "precision": 0.6667,
+        "f1": 0.6667,
+        "auc": 0.6667,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            2
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.58,
+        "avg_quality": 0.948
+      },
+      "noise_10db": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.5,
+        "bal_acc": 0.5,
+        "ai_rec": 0.3333,
+        "hu_rec": 0.6667,
+        "precision": 0.5,
+        "f1": 0.4,
+        "auc": 0.6667,
+        "eer": 0.3333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.42,
+        "avg_quality": 0.835
+      },
+      "noise_5db": {
+        "n_total": 6,
+        "n_scored": 6,
+        "accuracy": 0.5,
+        "bal_acc": 0.5,
+        "ai_rec": 0.3333,
+        "hu_rec": 0.6667,
+        "precision": 0.5,
+        "f1": 0.4,
+        "auc": 0.3333,
+        "eer": 0.8333,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            2,
+            1
+          ]
+        ],
+        "unc_rate": 0.0,
+        "fv_med_s": 3.34,
+        "avg_quality": 0.747
+      },
+      "speaker_replay": {
+        "n_total": 6,
+        "n_scored": 5,
+        "accuracy": 0.6,
+        "bal_acc": 0.5833,
+        "ai_rec": 0.5,
+        "hu_rec": 0.6667,
+        "precision": 0.5,
+        "f1": 0.5,
+        "auc": 0.8333,
+        "eer": 0.4167,
+        "cm": [
+          [
+            2,
+            1
+          ],
+          [
+            1,
+            1
+          ]
+        ],
+        "unc_rate": 0.1667,
+        "fv_med_s": 3.38,
+        "avg_quality": 0.848
+      }
+    }
+  },
+  "misclassified": {
+    "itw": [
+      {
+        "condition": "noise_10db",
+        "file": "test/human/human_0014.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.4324,
+        "quality_score": 0.917,
+        "snr_db": 15.62,
+        "reason_code": "OK",
+        "reason": "heavy background noise (noise_10db)"
+      },
+      {
+        "condition": "noise_10db",
+        "file": "test/human/human_0015.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.8863,
+        "quality_score": 0.768,
+        "snr_db": 10.25,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.768, SNR=10.25 dB); heavy background noise (noise_10db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0001.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.422,
+        "quality_score": 0.728,
+        "snr_db": 8.04,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.728, SNR=8.04 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0002.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.5021,
+        "quality_score": 0.72,
+        "snr_db": 8.65,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.72, SNR=8.65 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0005.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.3549,
+        "quality_score": 0.81,
+        "snr_db": 10.97,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.81, SNR=10.97 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0008.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.5024,
+        "quality_score": 0.853,
+        "snr_db": 12.24,
+        "reason_code": "OK",
+        "reason": "heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0010.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.4038,
+        "quality_score": 0.679,
+        "snr_db": 7.0,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.679, SNR=7.0 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0013.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.4657,
+        "quality_score": 0.733,
+        "snr_db": 7.09,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.733, SNR=7.09 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0014.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.3834,
+        "quality_score": 0.86,
+        "snr_db": 12.59,
+        "reason_code": "OK",
+        "reason": "heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_0015.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.472,
+        "quality_score": 0.651,
+        "snr_db": 6.3,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.651, SNR=6.3 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "speaker_replay",
+        "file": "test/human/human_0006.wav",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.3158,
+        "quality_score": 0.852,
+        "snr_db": 15.86,
+        "reason_code": "ECHO",
+        "reason": "quality=ECHO (q=0.852, SNR=15.86 dB); speaker bandpass (250-5800 Hz) + room reverb"
+      },
+      {
+        "condition": "speaker_replay",
+        "file": "test/ai/ai_0016.wav",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.2214,
+        "quality_score": 0.859,
+        "snr_db": 14.48,
+        "reason_code": "OK",
+        "reason": "speaker bandpass (250-5800 Hz) + room reverb"
+      },
+      {
+        "condition": "speaker_replay",
+        "file": "test/ai/ai_0019.wav",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.1409,
+        "quality_score": 0.941,
+        "snr_db": 16.86,
+        "reason_code": "OK",
+        "reason": "speaker bandpass (250-5800 Hz) + room reverb"
+      }
+    ],
+    "own": [
+      {
+        "condition": "upload_clean",
+        "file": "test/human/human_09.mpeg",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.8313,
+        "quality_score": 1.0,
+        "snr_db": null,
+        "reason_code": "OK",
+        "reason": "frozen DF-Arena 1B acoustic overlap"
+      },
+      {
+        "condition": "clean",
+        "file": "test/human/human_09.mpeg",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.8319,
+        "quality_score": 0.98,
+        "snr_db": 24.32,
+        "reason_code": "BAND_LIMITED",
+        "reason": "quality=BAND_LIMITED (q=0.98, SNR=24.32 dB)"
+      },
+      {
+        "condition": "noise_20db",
+        "file": "test/human/human_09.mpeg",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.8748,
+        "quality_score": 0.96,
+        "snr_db": 18.96,
+        "reason_code": "BAND_LIMITED",
+        "reason": "quality=BAND_LIMITED (q=0.96, SNR=18.96 dB); heavy background noise (noise_20db)"
+      },
+      {
+        "condition": "noise_20db",
+        "file": "test/ai/ai_07.mpeg",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.2591,
+        "quality_score": 0.966,
+        "snr_db": 19.24,
+        "reason_code": "BAND_LIMITED",
+        "reason": "quality=BAND_LIMITED (q=0.966, SNR=19.24 dB); heavy background noise (noise_20db)"
+      },
+      {
+        "condition": "noise_10db",
+        "file": "test/human/human_09.mpeg",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.7893,
+        "quality_score": 0.836,
+        "snr_db": 12.37,
+        "reason_code": "BAND_LIMITED",
+        "reason": "quality=BAND_LIMITED (q=0.836, SNR=12.37 dB); heavy background noise (noise_10db)"
+      },
+      {
+        "condition": "noise_10db",
+        "file": "test/ai/ai_07.mpeg",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.1366,
+        "quality_score": 0.844,
+        "snr_db": 11.74,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.844, SNR=11.74 dB); heavy background noise (noise_10db)"
+      },
+      {
+        "condition": "noise_10db",
+        "file": "test/ai/ai_14.mpeg",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.2231,
+        "quality_score": 0.784,
+        "snr_db": 11.7,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.784, SNR=11.7 dB); heavy background noise (noise_10db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/human/human_09.mpeg",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.5696,
+        "quality_score": 0.747,
+        "snr_db": 9.52,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.747, SNR=9.52 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/ai/ai_07.mpeg",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.0837,
+        "quality_score": 0.736,
+        "snr_db": 7.17,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.736, SNR=7.17 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "noise_5db",
+        "file": "test/ai/ai_14.mpeg",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.1137,
+        "quality_score": 0.697,
+        "snr_db": 7.28,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.697, SNR=7.28 dB); heavy background noise (noise_5db)"
+      },
+      {
+        "condition": "speaker_replay",
+        "file": "test/human/human_15.mpeg",
+        "true_class": "human",
+        "pred_label": "AI_GENERATED",
+        "score": 0.4506,
+        "quality_score": 0.756,
+        "snr_db": 8.45,
+        "reason_code": "NOISY",
+        "reason": "quality=NOISY (q=0.756, SNR=8.45 dB); speaker bandpass (250-5800 Hz) + room reverb"
+      },
+      {
+        "condition": "speaker_replay",
+        "file": "test/ai/ai_07.mpeg",
+        "true_class": "ai",
+        "pred_label": "HUMAN",
+        "score": 0.1643,
+        "quality_score": 0.862,
+        "snr_db": 13.75,
+        "reason_code": "BAND_LIMITED",
+        "reason": "quality=BAND_LIMITED (q=0.862, SNR=13.75 dB); speaker bandpass (250-5800 Hz) + room reverb"
+      },
+      {
+        "condition": "speaker_replay",
+        "file": "test/ai/ai_14.mpeg",
+        "true_class": "ai",
+        "pred_label": "LISTENING",
+        "score": 0.0,
+        "quality_score": 0.22,
+        "snr_db": 8.03,
+        "reason_code": "NO_SPEECH",
+        "reason": "gated/unscored (NO_SPEECH, voiced=0.0s); quality=NO_SPEECH (q=0.22, SNR=8.03 dB); speaker bandpass (250-5800 Hz) + room reverb"
+      }
+    ]
+  }
+}

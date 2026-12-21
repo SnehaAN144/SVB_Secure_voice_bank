@@ -1,0 +1,4902 @@
+{
+  "timestamp": "2026-12-21 07:59:17",
+  "device": "cuda:0",
+  "baseline_threshold": 0.325,
+  "chrome_option_b": {
+    "noisy_10db": {
+      "B0_chrome_raw": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false,
+          "sampleRate": 44100,
+          "channelCount": 2
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 7,
+          "accuracy": 0.4286,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.4286,
+          "f1": 0.6,
+          "auc": 0.4167,
+          "eer": 0.7083,
+          "cm": [
+            [
+              0,
+              4
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.125,
+          "fv_med_s": 2.74,
+          "avg_quality": 0.68
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.864,
+            "label": "AI_GENERATED",
+            "quality": 0.729
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.8619,
+            "label": "AI_GENERATED",
+            "quality": 0.515
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.7639,
+            "label": "AI_GENERATED",
+            "quality": 0.652
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9447,
+            "label": "AI_GENERATED",
+            "quality": 0.839
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.9357,
+            "label": "AI_GENERATED",
+            "quality": 0.522
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.7679,
+            "label": "AI_GENERATED",
+            "quality": 0.746
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.784
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.847,
+            "label": "AI_GENERATED",
+            "quality": 0.759
+          }
+        ]
+      },
+      "B1_chrome_NS": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 5,
+          "accuracy": 0.6,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5,
+          "eer": 0.4167,
+          "cm": [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.375,
+          "fv_med_s": 3.41,
+          "avg_quality": 0.744
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.8994,
+            "label": "AI_GENERATED",
+            "quality": 0.906
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.781
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.8586,
+            "label": "AI_GENERATED",
+            "quality": 0.84
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9747,
+            "label": "AI_GENERATED",
+            "quality": 0.679
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.7984,
+            "label": "AI_GENERATED",
+            "quality": 0.527
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.84
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.4891,
+            "label": "AI_GENERATED",
+            "quality": 0.769
+          }
+        ]
+      },
+      "B2_chrome_EC": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 0.6667,
+          "eer": 0.1667,
+          "cm": [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.25,
+          "fv_med_s": 3.09,
+          "avg_quality": 0.695
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.7787,
+            "label": "AI_GENERATED",
+            "quality": 0.719
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.7946,
+            "label": "AI_GENERATED",
+            "quality": 0.502
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.8507,
+            "label": "AI_GENERATED",
+            "quality": 0.651
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.8933,
+            "label": "AI_GENERATED",
+            "quality": 0.782
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.7464,
+            "label": "AI_GENERATED",
+            "quality": 0.751
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.7125,
+            "label": "AI_GENERATED",
+            "quality": 0.763
+          }
+        ]
+      },
+      "B3_chrome_AGC": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 7,
+          "accuracy": 0.4286,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.4286,
+          "f1": 0.6,
+          "auc": 0.4167,
+          "eer": 0.7083,
+          "cm": [
+            [
+              0,
+              4
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.125,
+          "fv_med_s": 3.32,
+          "avg_quality": 0.764
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.7555,
+            "label": "AI_GENERATED",
+            "quality": 0.741
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.8679,
+            "label": "AI_GENERATED",
+            "quality": 0.502
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.7306,
+            "label": "AI_GENERATED",
+            "quality": 0.835
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9364,
+            "label": "AI_GENERATED",
+            "quality": 0.851
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.8082,
+            "label": "AI_GENERATED",
+            "quality": 0.898
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.8683,
+            "label": "AI_GENERATED",
+            "quality": 0.758
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.7954,
+            "label": "AI_GENERATED",
+            "quality": 0.766
+          }
+        ]
+      },
+      "B4_chrome_ALL": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 3,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": null,
+          "eer": null,
+          "cm": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.625,
+          "fv_med_s": 2.34,
+          "avg_quality": 0.852
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.805
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.8763,
+            "label": "AI_GENERATED",
+            "quality": 0.851
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.887
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.88
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.5621,
+            "label": "AI_GENERATED",
+            "quality": 0.839
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.7489,
+            "label": "AI_GENERATED",
+            "quality": 0.867
+          }
+        ]
+      }
+    },
+    "speaker_replay": {
+      "B0_chrome_raw": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false,
+          "sampleRate": 44100,
+          "channelCount": 2
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 5,
+          "accuracy": 0.6,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.6667,
+          "eer": 0.5833,
+          "cm": [
+            [
+              0,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.375,
+          "fv_med_s": 2.28,
+          "avg_quality": 0.748
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.877,
+            "label": "AI_GENERATED",
+            "quality": 0.772
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.765
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.6837,
+            "label": "AI_GENERATED",
+            "quality": 0.715
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9129,
+            "label": "AI_GENERATED",
+            "quality": 0.545
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.4896,
+            "label": "AI_GENERATED",
+            "quality": 0.816
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.6576,
+            "label": "AI_GENERATED",
+            "quality": 0.89
+          }
+        ]
+      },
+      "B1_chrome_NS": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 2,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 0.0,
+          "eer": 1.0,
+          "cm": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              1
+            ]
+          ],
+          "unc_rate": 0.75,
+          "fv_med_s": 3.42,
+          "avg_quality": 0.738
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.5109,
+            "label": "AI_GENERATED",
+            "quality": 0.783
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.6057,
+            "label": "AI_GENERATED",
+            "quality": 0.694
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.638
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          }
+        ]
+      },
+      "B2_chrome_EC": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 0.6667,
+          "eer": 0.1667,
+          "cm": [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.25,
+          "fv_med_s": 2.87,
+          "avg_quality": 0.733
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.6082,
+            "label": "AI_GENERATED",
+            "quality": 0.799
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.4767,
+            "label": "AI_GENERATED",
+            "quality": 0.552
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.7334,
+            "label": "AI_GENERATED",
+            "quality": 0.721
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.8243,
+            "label": "AI_GENERATED",
+            "quality": 0.623
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.4438,
+            "label": "AI_GENERATED",
+            "quality": 0.825
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.4195,
+            "label": "AI_GENERATED",
+            "quality": 0.877
+          }
+        ]
+      },
+      "B3_chrome_AGC": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 5,
+          "accuracy": 0.8,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.8,
+          "f1": 0.8889,
+          "auc": 0.75,
+          "eer": 0.125,
+          "cm": [
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              4
+            ]
+          ],
+          "unc_rate": 0.375,
+          "fv_med_s": 2.24,
+          "avg_quality": 0.841
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.7722,
+            "label": "AI_GENERATED",
+            "quality": 0.749
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9302,
+            "label": "AI_GENERATED",
+            "quality": 0.845
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.6707,
+            "label": "AI_GENERATED",
+            "quality": 0.854
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.4958,
+            "label": "AI_GENERATED",
+            "quality": 0.839
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.7425,
+            "label": "AI_GENERATED",
+            "quality": 0.919
+          }
+        ]
+      },
+      "B4_chrome_ALL": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true,
+          "sampleRate": 48000,
+          "channelCount": 1
+        },
+        "metrics": {
+          "n_total": 8,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 0.5556,
+          "eer": 0.3333,
+          "cm": [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.25,
+          "fv_med_s": 2.83,
+          "avg_quality": 0.828
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.7867,
+            "label": "AI_GENERATED",
+            "quality": 0.875
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.7483,
+            "label": "AI_GENERATED",
+            "quality": 0.646
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.6043,
+            "label": "AI_GENERATED",
+            "quality": 0.9
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.772,
+            "label": "AI_GENERATED",
+            "quality": 0.847
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_10.mpeg",
+            "y": 0,
+            "score": 0.3454,
+            "label": "AI_GENERATED",
+            "quality": 0.907
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_09.mp3",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_10.mpeg",
+            "y": 1,
+            "score": 0.75,
+            "label": "AI_GENERATED",
+            "quality": 0.792
+          }
+        ]
+      }
+    }
+  },
+  "server_options": {
+    "A_none_no_gate": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.9565,
+          "precision": 0.9565,
+          "f1": 0.9565,
+          "auc": 0.9962,
+          "eer": 0.0217,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.7778,
+          "eer": 0.1667,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8478,
+          "bal_acc": 0.8478,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6957,
+          "precision": 0.7667,
+          "f1": 0.8679,
+          "auc": 0.9924,
+          "eer": 0.0435,
+          "cm": [
+            [
+              16,
+              7
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.9,
+          "bal_acc": 0.9,
+          "ai_rec": 1.0,
+          "hu_rec": 0.8,
+          "precision": 0.8333,
+          "f1": 0.9091,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              16,
+              4
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.81,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.7174,
+          "bal_acc": 0.7174,
+          "ai_rec": 1.0,
+          "hu_rec": 0.4348,
+          "precision": 0.6389,
+          "f1": 0.7797,
+          "auc": 0.9641,
+          "eer": 0.1522,
+          "cm": [
+            [
+              10,
+              13
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.7,
+          "bal_acc": 0.7,
+          "ai_rec": 1.0,
+          "hu_rec": 0.4,
+          "precision": 0.625,
+          "f1": 0.7692,
+          "auc": 0.9925,
+          "eer": 0.05,
+          "cm": [
+            [
+              8,
+              12
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.75,
+          "f1": 0.8571,
+          "auc": 0.6667,
+          "eer": 0.1667,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.53,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.7556,
+          "bal_acc": 0.753,
+          "ai_rec": 0.6364,
+          "hu_rec": 0.8696,
+          "precision": 0.8235,
+          "f1": 0.7179,
+          "auc": 0.8794,
+          "eer": 0.1779,
+          "cm": [
+            [
+              20,
+              3
+            ],
+            [
+              8,
+              14
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.825,
+          "bal_acc": 0.825,
+          "ai_rec": 0.7,
+          "hu_rec": 0.95,
+          "precision": 0.9333,
+          "f1": 0.8,
+          "auc": 0.9475,
+          "eer": 0.15,
+          "cm": [
+            [
+              19,
+              1
+            ],
+            [
+              6,
+              14
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    },
+    "A_none_with_quality_gate": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.9565,
+          "precision": 0.9565,
+          "f1": 0.9565,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8478,
+          "bal_acc": 0.8478,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6957,
+          "precision": 0.7667,
+          "f1": 0.8679,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              16,
+              7
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.9,
+          "bal_acc": 0.9,
+          "ai_rec": 1.0,
+          "hu_rec": 0.8,
+          "precision": 0.8333,
+          "f1": 0.9091,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              16,
+              4
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.81,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.7391,
+          "bal_acc": 0.7391,
+          "ai_rec": 1.0,
+          "hu_rec": 0.4783,
+          "precision": 0.6571,
+          "f1": 0.7931,
+          "auc": 0.9698,
+          "eer": 0.1304,
+          "cm": [
+            [
+              11,
+              12
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.725,
+          "bal_acc": 0.725,
+          "ai_rec": 1.0,
+          "hu_rec": 0.45,
+          "precision": 0.6452,
+          "f1": 0.7843,
+          "auc": 0.9975,
+          "eer": 0.05,
+          "cm": [
+            [
+              9,
+              11
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.75,
+          "f1": 0.8571,
+          "auc": 0.7778,
+          "eer": 0.1667,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.53,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.7333,
+          "bal_acc": 0.7302,
+          "ai_rec": 0.5909,
+          "hu_rec": 0.8696,
+          "precision": 0.8125,
+          "f1": 0.6842,
+          "auc": 0.8755,
+          "eer": 0.1779,
+          "cm": [
+            [
+              20,
+              3
+            ],
+            [
+              9,
+              13
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.8,
+          "bal_acc": 0.8,
+          "ai_rec": 0.65,
+          "hu_rec": 0.95,
+          "precision": 0.9286,
+          "f1": 0.7647,
+          "auc": 0.9375,
+          "eer": 0.15,
+          "cm": [
+            [
+              19,
+              1
+            ],
+            [
+              7,
+              13
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    },
+    "C_highpass_dc": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9783,
+          "bal_acc": 0.9783,
+          "ai_rec": 1.0,
+          "hu_rec": 0.9565,
+          "precision": 0.9583,
+          "f1": 0.9787,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.75,
+          "f1": 0.8571,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8261,
+          "bal_acc": 0.8261,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6522,
+          "precision": 0.7419,
+          "f1": 0.8519,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              15,
+              8
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.875,
+          "bal_acc": 0.875,
+          "ai_rec": 1.0,
+          "hu_rec": 0.75,
+          "precision": 0.8,
+          "f1": 0.8889,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              15,
+              5
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 1.0,
+          "hu_rec": 0.0,
+          "precision": 0.5,
+          "f1": 0.6667,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              0,
+              3
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.81,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.7174,
+          "bal_acc": 0.7174,
+          "ai_rec": 1.0,
+          "hu_rec": 0.4348,
+          "precision": 0.6389,
+          "f1": 0.7797,
+          "auc": 0.966,
+          "eer": 0.087,
+          "cm": [
+            [
+              10,
+              13
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.7,
+          "bal_acc": 0.7,
+          "ai_rec": 1.0,
+          "hu_rec": 0.4,
+          "precision": 0.625,
+          "f1": 0.7692,
+          "auc": 0.9975,
+          "eer": 0.05,
+          "cm": [
+            [
+              8,
+              12
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.75,
+          "f1": 0.8571,
+          "auc": 0.7778,
+          "eer": 0.1667,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.66,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.7556,
+          "bal_acc": 0.752,
+          "ai_rec": 0.5909,
+          "hu_rec": 0.913,
+          "precision": 0.8667,
+          "f1": 0.7027,
+          "auc": 0.8814,
+          "eer": 0.1551,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              9,
+              13
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.825,
+          "bal_acc": 0.825,
+          "ai_rec": 0.65,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.7879,
+          "auc": 0.9475,
+          "eer": 0.1,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              7,
+              13
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    },
+    "D_spectral_gate_low_snr": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.9565,
+          "precision": 0.9565,
+          "f1": 0.9565,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8913,
+          "bal_acc": 0.8913,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.8261,
+          "precision": 0.8462,
+          "f1": 0.898,
+          "auc": 0.9887,
+          "eer": 0.0435,
+          "cm": [
+            [
+              19,
+              4
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.95,
+          "bal_acc": 0.95,
+          "ai_rec": 1.0,
+          "hu_rec": 0.9,
+          "precision": 0.9091,
+          "f1": 0.9524,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              18,
+              2
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.3333,
+          "precision": 0.5,
+          "f1": 0.5714,
+          "auc": 0.6667,
+          "eer": 0.3333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.94,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.913,
+          "bal_acc": 0.913,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.8696,
+          "precision": 0.88,
+          "f1": 0.9167,
+          "auc": 0.9773,
+          "eer": 0.087,
+          "cm": [
+            [
+              20,
+              3
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.71,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.925,
+          "bal_acc": 0.925,
+          "ai_rec": 1.0,
+          "hu_rec": 0.85,
+          "precision": 0.8696,
+          "f1": 0.9302,
+          "auc": 0.99,
+          "eer": 0.05,
+          "cm": [
+            [
+              17,
+              3
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.69,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 0.6667,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.8,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.89,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.6444,
+          "bal_acc": 0.6383,
+          "ai_rec": 0.3636,
+          "hu_rec": 0.913,
+          "precision": 0.8,
+          "f1": 0.5,
+          "auc": 0.8399,
+          "eer": 0.2223,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              14,
+              8
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.7,
+          "bal_acc": 0.7,
+          "ai_rec": 0.4,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.5714,
+          "auc": 0.925,
+          "eer": 0.15,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              12,
+              8
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    },
+    "E_mmse_lsa_low_snr": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.9565,
+          "precision": 0.9565,
+          "f1": 0.9565,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8696,
+          "bal_acc": 0.8696,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.7826,
+          "precision": 0.8148,
+          "f1": 0.88,
+          "auc": 0.9773,
+          "eer": 0.1087,
+          "cm": [
+            [
+              18,
+              5
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.925,
+          "bal_acc": 0.925,
+          "ai_rec": 1.0,
+          "hu_rec": 0.85,
+          "precision": 0.8696,
+          "f1": 0.9302,
+          "auc": 0.9975,
+          "eer": 0.05,
+          "cm": [
+            [
+              17,
+              3
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.3333,
+          "precision": 0.5,
+          "f1": 0.5714,
+          "auc": 0.6667,
+          "eer": 0.3333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.94,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8696,
+          "bal_acc": 0.8696,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.7826,
+          "precision": 0.8148,
+          "f1": 0.88,
+          "auc": 0.9357,
+          "eer": 0.087,
+          "cm": [
+            [
+              18,
+              5
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.71,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.9,
+          "bal_acc": 0.9,
+          "ai_rec": 1.0,
+          "hu_rec": 0.8,
+          "precision": 0.8333,
+          "f1": 0.9091,
+          "auc": 0.9575,
+          "eer": 0.05,
+          "cm": [
+            [
+              16,
+              4
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.69,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.5556,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.89,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.6444,
+          "bal_acc": 0.6383,
+          "ai_rec": 0.3636,
+          "hu_rec": 0.913,
+          "precision": 0.8,
+          "f1": 0.5,
+          "auc": 0.8182,
+          "eer": 0.2006,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              14,
+              8
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.7,
+          "bal_acc": 0.7,
+          "ai_rec": 0.4,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.5714,
+          "auc": 0.8925,
+          "eer": 0.15,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              12,
+              8
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    },
+    "D_smart_spectral_gate": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.9565,
+          "precision": 0.9565,
+          "f1": 0.9565,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8696,
+          "bal_acc": 0.8696,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.7826,
+          "precision": 0.8148,
+          "f1": 0.88,
+          "auc": 0.983,
+          "eer": 0.087,
+          "cm": [
+            [
+              18,
+              5
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.925,
+          "bal_acc": 0.925,
+          "ai_rec": 1.0,
+          "hu_rec": 0.85,
+          "precision": 0.8696,
+          "f1": 0.9302,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              17,
+              3
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.3333,
+          "precision": 0.5,
+          "f1": 0.5714,
+          "auc": 0.6667,
+          "eer": 0.3333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.94,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.7826,
+          "bal_acc": 0.7826,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.6087,
+          "precision": 0.7097,
+          "f1": 0.8148,
+          "auc": 0.9471,
+          "eer": 0.1522,
+          "cm": [
+            [
+              14,
+              9
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.71,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.775,
+          "bal_acc": 0.775,
+          "ai_rec": 1.0,
+          "hu_rec": 0.55,
+          "precision": 0.6897,
+          "f1": 0.8163,
+          "auc": 0.9875,
+          "eer": 0.05,
+          "cm": [
+            [
+              11,
+              9
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.69,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 0.6667,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.8,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 4.16,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.7333,
+          "bal_acc": 0.7302,
+          "ai_rec": 0.5909,
+          "hu_rec": 0.8696,
+          "precision": 0.8125,
+          "f1": 0.6842,
+          "auc": 0.8755,
+          "eer": 0.1779,
+          "cm": [
+            [
+              20,
+              3
+            ],
+            [
+              9,
+              13
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.8,
+          "bal_acc": 0.8,
+          "ai_rec": 0.65,
+          "hu_rec": 0.95,
+          "precision": 0.9286,
+          "f1": 0.7647,
+          "auc": 0.9375,
+          "eer": 0.15,
+          "cm": [
+            [
+              19,
+              1
+            ],
+            [
+              7,
+              13
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    },
+    "D_bw_guarded_gate": {
+      "clean": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.9565,
+          "precision": 0.9565,
+          "f1": 0.9565,
+          "auc": 0.9981,
+          "eer": 0.0435,
+          "cm": [
+            [
+              22,
+              1
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.951
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.958
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.6667,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.904
+        }
+      },
+      "noise_20db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.9565,
+          "bal_acc": 0.9565,
+          "ai_rec": 1.0,
+          "hu_rec": 0.913,
+          "precision": 0.92,
+          "f1": 0.9583,
+          "auc": 0.9924,
+          "eer": 0.087,
+          "cm": [
+            [
+              21,
+              2
+            ],
+            [
+              0,
+              23
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.929
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              20,
+              0
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.934
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.6667,
+          "bal_acc": 0.6667,
+          "ai_rec": 1.0,
+          "hu_rec": 0.3333,
+          "precision": 0.6,
+          "f1": 0.75,
+          "auc": 0.5556,
+          "eer": 0.6667,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.54,
+          "avg_quality": 0.89
+        }
+      },
+      "noise_10db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8913,
+          "bal_acc": 0.8913,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.8261,
+          "precision": 0.8462,
+          "f1": 0.898,
+          "auc": 0.9868,
+          "eer": 0.0435,
+          "cm": [
+            [
+              19,
+              4
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.779
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.95,
+          "bal_acc": 0.95,
+          "ai_rec": 1.0,
+          "hu_rec": 0.9,
+          "precision": 0.9091,
+          "f1": 0.9524,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              18,
+              2
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.789
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.5,
+          "bal_acc": 0.5,
+          "ai_rec": 0.6667,
+          "hu_rec": 0.3333,
+          "precision": 0.5,
+          "f1": 0.5714,
+          "auc": 0.6667,
+          "eer": 0.3333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.94,
+          "avg_quality": 0.717
+        }
+      },
+      "noise_5db": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 46,
+          "accuracy": 0.8261,
+          "bal_acc": 0.8261,
+          "ai_rec": 0.9565,
+          "hu_rec": 0.6957,
+          "precision": 0.7586,
+          "f1": 0.8462,
+          "auc": 0.9509,
+          "eer": 0.1304,
+          "cm": [
+            [
+              16,
+              7
+            ],
+            [
+              1,
+              22
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.71,
+          "avg_quality": 0.701
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.825,
+          "bal_acc": 0.825,
+          "ai_rec": 1.0,
+          "hu_rec": 0.65,
+          "precision": 0.7407,
+          "f1": 0.8511,
+          "auc": 0.98,
+          "eer": 0.05,
+          "cm": [
+            [
+              13,
+              7
+            ],
+            [
+              0,
+              20
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.69,
+          "avg_quality": 0.701
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 0.6667,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.8,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 4.16,
+          "avg_quality": 0.698
+        }
+      },
+      "speaker_replay": {
+        "combined": {
+          "n_total": 46,
+          "n_scored": 45,
+          "accuracy": 0.7333,
+          "bal_acc": 0.7302,
+          "ai_rec": 0.5909,
+          "hu_rec": 0.8696,
+          "precision": 0.8125,
+          "f1": 0.6842,
+          "auc": 0.8696,
+          "eer": 0.1779,
+          "cm": [
+            [
+              20,
+              3
+            ],
+            [
+              9,
+              13
+            ]
+          ],
+          "unc_rate": 0.0217,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.828
+        },
+        "itw": {
+          "n_total": 40,
+          "n_scored": 40,
+          "accuracy": 0.8,
+          "bal_acc": 0.8,
+          "ai_rec": 0.65,
+          "hu_rec": 0.95,
+          "precision": 0.9286,
+          "f1": 0.7647,
+          "auc": 0.9375,
+          "eer": 0.15,
+          "cm": [
+            [
+              19,
+              1
+            ],
+            [
+              7,
+              13
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.832
+        },
+        "own": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.2,
+          "bal_acc": 0.1667,
+          "ai_rec": 0.0,
+          "hu_rec": 0.3333,
+          "precision": 0.0,
+          "f1": 0.0,
+          "auc": 0.3333,
+          "eer": 0.8333,
+          "cm": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              0
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.28,
+          "avg_quality": 0.796
+        }
+      }
+    }
+  },
+  "server_option_summary": {
+    "A_none_no_gate": {
+      "mean_itw_bal_acc": 0.885,
+      "mean_own_bal_acc": 0.5667,
+      "equal_weighted_bal_acc": 0.7258,
+      "noisy_equal_weighted_bal_acc": 0.699,
+      "mean_ai_recall": 0.9186,
+      "mean_unc_rate": 0.0043
+    },
+    "A_none_with_quality_gate": {
+      "mean_itw_bal_acc": 0.885,
+      "mean_own_bal_acc": 0.5667,
+      "equal_weighted_bal_acc": 0.7258,
+      "noisy_equal_weighted_bal_acc": 0.699,
+      "mean_ai_recall": 0.9095,
+      "mean_unc_rate": 0.0043
+    },
+    "C_highpass_dc": {
+      "mean_itw_bal_acc": 0.88,
+      "mean_own_bal_acc": 0.6,
+      "equal_weighted_bal_acc": 0.74,
+      "noisy_equal_weighted_bal_acc": 0.6958,
+      "mean_ai_recall": 0.9182,
+      "mean_unc_rate": 0.0043
+    },
+    "D_spectral_gate_low_snr": {
+      "mean_itw_bal_acc": 0.915,
+      "mean_own_bal_acc": 0.5667,
+      "equal_weighted_bal_acc": 0.7408,
+      "noisy_equal_weighted_bal_acc": 0.7177,
+      "mean_ai_recall": 0.8466,
+      "mean_unc_rate": 0.0043
+    },
+    "E_mmse_lsa_low_snr": {
+      "mean_itw_bal_acc": 0.905,
+      "mean_own_bal_acc": 0.5334,
+      "equal_weighted_bal_acc": 0.7192,
+      "noisy_equal_weighted_bal_acc": 0.6906,
+      "mean_ai_recall": 0.8466,
+      "mean_unc_rate": 0.0043
+    },
+    "D_smart_spectral_gate": {
+      "mean_itw_bal_acc": 0.9,
+      "mean_own_bal_acc": 0.5667,
+      "equal_weighted_bal_acc": 0.7333,
+      "noisy_equal_weighted_bal_acc": 0.7083,
+      "mean_ai_recall": 0.8921,
+      "mean_unc_rate": 0.0043
+    },
+    "D_bw_guarded_gate": {
+      "mean_itw_bal_acc": 0.915,
+      "mean_own_bal_acc": 0.5667,
+      "equal_weighted_bal_acc": 0.7408,
+      "noisy_equal_weighted_bal_acc": 0.7177,
+      "mean_ai_recall": 0.8921,
+      "mean_unc_rate": 0.0043
+    }
+  },
+  "winning_option": "D_bw_guarded_gate",
+  "winning_enhancement_mode": "stationary_spectral_gate",
+  "val_threshold_sweep": {
+    "best_threshold": 0.328,
+    "best_val_ba": 0.801,
+    "val_ba_at_0325": 0.801,
+    "sweep_sample": [
+      [
+        0.2,
+        0.7104,
+        1.0,
+        0.4208
+      ],
+      [
+        0.22,
+        0.7104,
+        1.0,
+        0.4208
+      ],
+      [
+        0.24,
+        0.7198,
+        1.0,
+        0.4396
+      ],
+      [
+        0.26,
+        0.7615,
+        1.0,
+        0.5229
+      ],
+      [
+        0.28,
+        0.7708,
+        1.0,
+        0.5417
+      ],
+      [
+        0.3,
+        0.7771,
+        1.0,
+        0.5542
+      ],
+      [
+        0.32,
+        0.7802,
+        1.0,
+        0.5604
+      ],
+      [
+        0.34,
+        0.7833,
+        0.9583,
+        0.6083
+      ],
+      [
+        0.36,
+        0.7865,
+        0.9583,
+        0.6146
+      ],
+      [
+        0.38,
+        0.7865,
+        0.9583,
+        0.6146
+      ],
+      [
+        0.4,
+        0.7896,
+        0.9583,
+        0.6208
+      ],
+      [
+        0.42,
+        0.7896,
+        0.9583,
+        0.6208
+      ],
+      [
+        0.44,
+        0.7927,
+        0.9167,
+        0.6688
+      ],
+      [
+        0.46,
+        0.799,
+        0.9167,
+        0.6813
+      ],
+      [
+        0.48,
+        0.7812,
+        0.875,
+        0.6875
+      ],
+      [
+        0.5,
+        0.7812,
+        0.875,
+        0.6875
+      ]
+    ]
+  },
+  "chrome_option_b_exact": {
+    "clean": {
+      "B0_chrome_raw": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 0.6667,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.8,
+          "auc": 0.8889,
+          "eer": 0.3333,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.66,
+          "avg_quality": 0.92
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0105,
+            "label": "HUMAN",
+            "quality": 0.979
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0086,
+            "label": "HUMAN",
+            "quality": 0.92
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.2705,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9958,
+            "label": "AI_GENERATED",
+            "quality": 0.806
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9992,
+            "label": "AI_GENERATED",
+            "quality": 0.934
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.2658,
+            "label": "HUMAN",
+            "quality": 0.88
+          }
+        ]
+      },
+      "B1_chrome_NS": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.78,
+          "avg_quality": 0.93
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0326,
+            "label": "HUMAN",
+            "quality": 0.994
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0248,
+            "label": "HUMAN",
+            "quality": 0.913
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.0589,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9699,
+            "label": "AI_GENERATED",
+            "quality": 0.855
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9993,
+            "label": "AI_GENERATED",
+            "quality": 0.936
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.7543,
+            "label": "AI_GENERATED",
+            "quality": 0.88
+          }
+        ]
+      },
+      "B2_chrome_EC": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.33,
+          "avg_quality": 0.913
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0173,
+            "label": "HUMAN",
+            "quality": 0.987
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0191,
+            "label": "HUMAN",
+            "quality": 0.916
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.1461,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.998,
+            "label": "AI_GENERATED",
+            "quality": 0.764
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9983,
+            "label": "AI_GENERATED",
+            "quality": 0.931
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.799,
+            "label": "AI_GENERATED",
+            "quality": 0.881
+          }
+        ]
+      },
+      "B3_chrome_AGC": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 0.6667,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 0.8,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              1,
+              2
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.99,
+          "avg_quality": 0.947
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.022,
+            "label": "HUMAN",
+            "quality": 0.986
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0336,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.139,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9985,
+            "label": "AI_GENERATED",
+            "quality": 0.833
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9993,
+            "label": "AI_GENERATED",
+            "quality": 0.962
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.3221,
+            "label": "HUMAN",
+            "quality": 0.904
+          }
+        ]
+      },
+      "B4_chrome_ALL": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.75,
+          "f1": 0.8571,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.67,
+          "avg_quality": 0.974
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0356,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.261,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.4597,
+            "label": "AI_GENERATED",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9365,
+            "label": "AI_GENERATED",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9987,
+            "label": "AI_GENERATED",
+            "quality": 0.962
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.8124,
+            "label": "AI_GENERATED",
+            "quality": 0.883
+          }
+        ]
+      }
+    },
+    "noise_10db": {
+      "B0_chrome_raw": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.8,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.8,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.92,
+          "avg_quality": 0.778
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0665,
+            "label": "HUMAN",
+            "quality": 0.764
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0429,
+            "label": "HUMAN",
+            "quality": 0.727
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.4263,
+            "label": "AI_GENERATED",
+            "quality": 0.854
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9947,
+            "label": "AI_GENERATED",
+            "quality": 0.742
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9975,
+            "label": "AI_GENERATED",
+            "quality": 0.801
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.621
+          }
+        ]
+      },
+      "B1_chrome_NS": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": true,
+          "autoGainControl": false
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.7,
+          "avg_quality": 0.907
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.1131,
+            "label": "HUMAN",
+            "quality": 0.985
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.2721,
+            "label": "HUMAN",
+            "quality": 0.905
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.2933,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.5651,
+            "label": "AI_GENERATED",
+            "quality": 0.92
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9444,
+            "label": "AI_GENERATED",
+            "quality": 0.924
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.7068,
+            "label": "AI_GENERATED",
+            "quality": 0.71
+          }
+        ]
+      },
+      "B2_chrome_EC": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": false,
+          "autoGainControl": false
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 0.8333,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.75,
+          "f1": 0.8571,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.92,
+          "avg_quality": 0.739
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0605,
+            "label": "HUMAN",
+            "quality": 0.763
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.1008,
+            "label": "HUMAN",
+            "quality": 0.729
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.3581,
+            "label": "AI_GENERATED",
+            "quality": 0.857
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9902,
+            "label": "AI_GENERATED",
+            "quality": 0.729
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.998,
+            "label": "AI_GENERATED",
+            "quality": 0.785
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.5941,
+            "label": "AI_GENERATED",
+            "quality": 0.569
+          }
+        ]
+      },
+      "B3_chrome_AGC": {
+        "requested_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": false,
+          "noiseSuppression": false,
+          "autoGainControl": true
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 5,
+          "accuracy": 0.8,
+          "bal_acc": 0.8333,
+          "ai_rec": 1.0,
+          "hu_rec": 0.6667,
+          "precision": 0.6667,
+          "f1": 0.8,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              2,
+              1
+            ],
+            [
+              0,
+              2
+            ]
+          ],
+          "unc_rate": 0.1667,
+          "fv_med_s": 3.63,
+          "avg_quality": 0.775
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0404,
+            "label": "HUMAN",
+            "quality": 0.769
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.0395,
+            "label": "HUMAN",
+            "quality": 0.727
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.4483,
+            "label": "AI_GENERATED",
+            "quality": 0.855
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.9943,
+            "label": "AI_GENERATED",
+            "quality": 0.736
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.9981,
+            "label": "AI_GENERATED",
+            "quality": 0.787
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.0,
+            "label": "LISTENING",
+            "quality": 0.22
+          }
+        ]
+      },
+      "B4_chrome_ALL": {
+        "requested_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true
+        },
+        "granted_dsp": {
+          "echoCancellation": true,
+          "noiseSuppression": true,
+          "autoGainControl": true
+        },
+        "metrics": {
+          "n_total": 6,
+          "n_scored": 6,
+          "accuracy": 1.0,
+          "bal_acc": 1.0,
+          "ai_rec": 1.0,
+          "hu_rec": 1.0,
+          "precision": 1.0,
+          "f1": 1.0,
+          "auc": 1.0,
+          "eer": 0.0,
+          "cm": [
+            [
+              3,
+              0
+            ],
+            [
+              0,
+              3
+            ]
+          ],
+          "unc_rate": 0.0,
+          "fv_med_s": 3.73,
+          "avg_quality": 0.988
+        },
+        "per_clip": [
+          {
+            "set": "itw",
+            "file": "val/human/human_0000.wav",
+            "y": 0,
+            "score": 0.0894,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/human/human_0001.wav",
+            "y": 0,
+            "score": 0.3218,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "own",
+            "file": "val/human/human_08.mpeg",
+            "y": 0,
+            "score": 0.2978,
+            "label": "HUMAN",
+            "quality": 1.0
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0000.wav",
+            "y": 1,
+            "score": 0.8334,
+            "label": "AI_GENERATED",
+            "quality": 0.996
+          },
+          {
+            "set": "itw",
+            "file": "val/ai/ai_0001.wav",
+            "y": 1,
+            "score": 0.95,
+            "label": "AI_GENERATED",
+            "quality": 0.962
+          },
+          {
+            "set": "own",
+            "file": "val/ai/ai_15.mpeg",
+            "y": 1,
+            "score": 0.772,
+            "label": "AI_GENERATED",
+            "quality": 0.969
+          }
+        ]
+      }
+    }
+  },
+  "d_smart_val_threshold_sweep": {
+    "best_threshold": 0.312,
+    "best_val_ba": 0.8167,
+    "val_ba_at_0325": 0.7958
+  },
+  "step5_val_threshold_sweep": {
+    "best_threshold": 0.312,
+    "best_val_ba": 0.826,
+    "val_ba_at_0325": 0.8052,
+    "selected_threshold": 0.312,
+    "sweep": [
+      [
+        0.24,
+        0.7687,
+        1.0,
+        0.5375
+      ],
+      [
+        0.26,
+        0.7927,
+        0.9583,
+        0.6271
+      ],
+      [
+        0.28,
+        0.799,
+        0.9583,
+        0.6396
+      ],
+      [
+        0.3,
+        0.8229,
+        0.9167,
+        0.7292
+      ],
+      [
+        0.32,
+        0.826,
+        0.9167,
+        0.7354
+      ],
+      [
+        0.34,
+        0.7875,
+        0.8333,
+        0.7417
+      ],
+      [
+        0.36,
+        0.7875,
+        0.8271,
+        0.7479
+      ],
+      [
+        0.38,
+        0.8115,
+        0.8271,
+        0.7958
+      ],
+      [
+        0.4,
+        0.8146,
+        0.8271,
+        0.8021
+      ],
+      [
+        0.42,
+        0.8146,
+        0.8271,
+        0.8021
+      ],
+      [
+        0.44,
+        0.7937,
+        0.7854,
+        0.8021
+      ],
+      [
+        0.46,
+        0.8,
+        0.7854,
+        0.8146
+      ],
+      [
+        0.48,
+        0.8,
+        0.7854,
+        0.8146
+      ]
+    ]
+  }
+}

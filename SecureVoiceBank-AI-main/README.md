@@ -22,8 +22,15 @@ Real-time synthetic/cloned voice detection and live VoIP social-engineering defe
 - **Frontend (React 19 + Vite):** `http://localhost:5173` (or `http://localhost:5175` if `5173` is occupied)
   - Vite proxies `/api` → `http://127.0.0.1:8000` and `/ws` → `ws://127.0.0.1:8000` (configured in `SecureVoiceBank-Demo/vite.config.js`).
 
+## Microphone Setup Tips (For Best Live Detection Accuracy)
+- **Select the cleanest microphone:** Open the **Microphone Setup & Room Noise Calibration** card on the Live Voice page, pick your best input device (an external USB or headset mic outperforms a built-in laptop array), and your choice is saved automatically.
+- **Measure room noise first:** Click **Measure Room Noise (2s)** and stay silent for 2 seconds (`<= -48 dBFS` is ideal; `> -36 dBFS` indicates a noisy room).
+- **Keep levels in the sweet spot (`-28` to `-10 dBFS`):** Sit `15–30 cm` from the mic and avoid triggering the red **CLIP!** alert. Severely clipped, silent, music/typing-only, or `< 0 dB` noisy windows are automatically gated out while holding `Listening...` with specific guidance.
+- **Avoid speaker-to-mic feedback:** Wear headphones for human tests if audio is playing on the same machine. When testing speaker-played AI voices near the mic, keep speaker volume moderate so the mic does not clip or saturate room echo — note that small laptop/phone speakers still band-limit high frequencies and reduce accuracy relative to direct audio.
+- **Keep browser DSP off:** A/B testing (`docs/mic_eval.md`) confirmed that Chrome's built-in `noiseSuppression`, `echoCancellation`, and `autoGainControl` collapse the AI-vs-Human score margin on noisy audio and can flip clean human speech to false AI. SecureVoiceBank keeps them disabled and applies an evidence-tested server-side stationary spectral gate only on full-band low-SNR (`< 13.5 dB`) windows.
+
 ## Live Detection Calibration, Evaluation & Tests (Windows PowerShell)
-Audit and evaluation reports are documented in `docs/live_audit.md`, `docs/live_eval.md`, and `CHANGELOG.md`.
+Audit and evaluation reports are documented in `docs/live_audit.md`, `docs/live_eval.md`, `docs/mic_audit.md`, `docs/mic_eval.md`, and `CHANGELOG.md`.
 
 ```powershell
 # Set local offline HuggingFace cache for frozen DF-Arena 1B weights
@@ -31,17 +38,20 @@ $env:HF_HOME = 'E:\SecureVoiceBank-runtime\hf'
 $env:HF_HUB_OFFLINE = '1'
 $env:TRANSFORMERS_OFFLINE = '1'
 
-# 1. Calibrate thresholds on data/train + data/val (cross-format WAV/MP3 + simulated 48 kHz mic; saves config/calibration.json)
-& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/calibrate.py
+# 1. Calibrate thresholds on combined ITW + own-mic train/val
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/calibrate.py --calibrate-only
 
-# 2. Evaluate held-out data/test ONCE using locked config/calibration.json (writes docs/live_eval.md)
-& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/calibrate.py --test-only
+# 2. Run Step 4 enhancement A/B benchmark strictly on validation split
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/ab_test_enhancement.py
 
-# 3. Run unit tests + 12-minute continuous live-stream stress test
-& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u tests/test_live_pipeline_unit.py
+# 3. Evaluate held-out ITW test & own test ONCE using locked config/calibration.json (writes docs/mic_eval.md)
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u scripts/eval_mic_test.py
 
-# 4. Run real-model Upload vs. Live WebSocket parity & reliability integration tests
-& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -u tests/test_live_integration_parity.py
+# 4. Run capture-quality unit tests + pipeline unit tests + 12-minute continuous stress test
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m unittest tests/test_capture_quality_unit.py tests/test_live_pipeline_unit.py -v
+
+# 5. Run real-model Upload vs. Live WebSocket parity & reliability integration tests
+& 'E:\SecureVoiceBank-runtime\venv\Scripts\python.exe' -m unittest tests/test_live_integration_parity.py -v
 
 # 5. Start backend and frontend locally on Windows
 Set-Location SecureVoiceBank-Backend
