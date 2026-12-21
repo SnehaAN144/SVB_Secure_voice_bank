@@ -127,3 +127,12 @@ cd /home/user3/SecureVoiceBank-AI/SecureVoiceBank-Demo && npm run build
 - **Vosk Offline Vocabulary:** The compact 40 MB English Vosk model (`vosk-model-small-en-us-0.15`) occasionally renders rare acronyms like `"OTP"` phonetically (`"ot"` / `"ot p"`); `ai/local_rules.py` accounts for common phonetic spellings, and Deepgram Nova-3 remains primary when online.
 - **Groq On-Demand Rate Limits:** Very long continuous speech calls may encounter Groq TPM rate limits; CallShield throttles repeated LLM calls (4s interval + 20-turn sliding window) and seamlessly falls back to local rules with a visible warning if 429 occurs.
 - **Browser Local Storage:** Account demo credentials and History/Analytics are stored locally in the browser's `localStorage` (not a multi-user backend database).
+
+## Private microphone diagnostics
+Set SVB_DEBUG_TRACE=1 only for consented local tests. Restart the backend.
+Each scored window saves overlapping native mono buffer snapshots (after channel alignment),
+16 kHz and voiced context, enhanced window, exact DF Arena pipeline input and
+prediction metadata under debug_audio/session/window. This includes bystanders
+and silence and can fill disk quickly. Stop tracing and remove private traces
+after testing. Browser debug console reports capture settings and estimated
+outgoing socket backlog. Sequence gaps and duplicate or late frames are counted separately.

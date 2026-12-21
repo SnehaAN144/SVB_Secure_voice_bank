@@ -17,6 +17,10 @@ from __future__ import annotations
 import json
 import logging
 import struct
+import os
+import time
+from pathlib import Path
+import soundfile as sf
 import threading
 import time
 import uuid
@@ -267,6 +271,9 @@ class LiveDetectionSession:
         enable_quality_gate: bool = True,
     ):
         self.session_id = session_id or uuid.uuid4().hex[:10]
+        self.trace = os.getenv("SVB_DEBUG_TRACE") == "1"
+        self.trace_dir = Path(__file__).resolve().parents[1] / "debug_audio" / uuid.uuid4().hex
+        self.trace_count = 0
         self.detector = detector
         self.input_sample_rate = int(sample_rate)
         self.channels = max(1, int(channels))
@@ -299,6 +306,7 @@ class LiveDetectionSession:
 
         # Sequence / drop telemetry
         self._frames_received: int = 0
+        self.duplicates = 0
         self._frames_dropped: int = 0
         self._last_seq: Optional[int] = None
 
@@ -330,6 +338,7 @@ class LiveDetectionSession:
             self._window_history = []
             self._latest_quality = None
             self._frames_received = 0
+            self.duplicates = 0
             self._frames_dropped = 0
             self._last_seq = None
             self._rolling_mode = False
@@ -381,6 +390,7 @@ class LiveDetectionSession:
             self._window_history = []
             self._latest_quality = None
             self._frames_received = 0
+            self.duplicates = 0
             self._frames_dropped = 0
             self._last_seq = None
             self._rolling_mode = False
@@ -417,6 +427,9 @@ class LiveDetectionSession:
         )
         self._frames_received += 1
         if seq is not None:
+            if self._last_seq is not None and seq <= self._last_seq:
+                self.duplicates += 1
+                return None
             if self._last_seq is not None and seq > self._last_seq + 1:
                 dropped = seq - self._last_seq - 1
                 self._frames_dropped += dropped
@@ -643,6 +656,7 @@ class LiveDetectionSession:
                 raw_16k,
                 segments,
             ) = self._extract_voiced_for_eval()
+            self.trace_context = (raw_16k, voiced)
             voiced_end_abs = base_offset + voiced.size
 
             # Always assess latest raw 4 s window so UI shows real-time quality even during LISTENING/silence
@@ -816,6 +830,7 @@ class LiveDetectionSession:
                 "rms_dbfs": q_active.rms_dbfs if q_active is not None else stats.get("rms_dbfs_after", -120.0),
                 "quality": q_active.to_dict() if q_active is not None else None,
                 "transport": {
+                    "duplicates_or_late": self.duplicates,
                     "frames_received": self._frames_received,
                     "frames_dropped": self._frames_dropped,
                     "rejected_windows": self._rejected_windows,
@@ -877,7 +892,13 @@ class LiveDetectionSession:
         if was_enhanced:
             self._enhancement_applied_count += 1
 
-        scored = self.detector.score_window(proc_audio)
+        started = time.perf_counter()
+        if self.trace:
+            from audio.loader import normalize_window_rms
+            exact = normalize_window_rms(proc_audio.astype(np.float32, copy=False))
+            scored = self.detector.score_exact(exact.copy())
+        else:
+            scored = self.detector.score_window(proc_audio)
         p_ai = scored["ai_probability"]
         p_gen = scored["genuine_probability"]
         snap = self.engine.update(
@@ -909,6 +930,21 @@ class LiveDetectionSession:
             "quality_reason": quality.reason_code,
             "enhanced": bool(was_enhanced),
         }
+        if self.trace:
+            self.trace_count += 1
+            folder = self.trace_dir / f"{self.trace_count:06}"
+            folder.mkdir(parents=True)
+            native = self.buffer.snapshot()[0]
+            for i, (name, wave) in enumerate(zip(
+                ["01_raw_microphone","02_resampled_16k","03_vad_output","04_processed_window","05_exact_model_input"],
+                [native, *self.trace_context, proc_audio, exact])):
+                sf.write(folder / (name + ".wav"), wave, self.input_sample_rate if i == 0 else 16000, subtype="FLOAT")
+            info = dict(entry, sample_rate=16000, sample_count=len(exact), duration=len(exact)/16000,
+                        quality=quality.to_dict(), ai_score=p_ai, human_score=p_gen,
+                        processing_ms=(time.perf_counter()-started)*1000, decision=snap.to_api_dict(),
+                        native_rate=self.input_sample_rate, received=self._frames_received,
+                        dropped=self._frames_dropped, duplicates_or_late=self.duplicates)
+            (folder / "06_prediction.json").write_text(json.dumps(info, default=float))
         self._window_history.append(entry)
 
         logger.info(

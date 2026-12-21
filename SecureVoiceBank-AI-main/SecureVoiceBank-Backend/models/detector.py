@@ -291,6 +291,12 @@ class VoiceDetector:
             window = tile_pad_audio(window, WINDOW_SAMPLES)
         window = normalize_window_rms(window)
 
+        return self.score_exact(window)
+
+    def score_exact(self, window):
+        """Pipeline boundary, deliberately skip all app conditioning."""
+        if window.dtype != np.float32 or window.shape != (WINDOW_SAMPLES,) or not np.isfinite(window).all():
+            raise ValueError("Expected one finite float32 model window")
         t0 = time.perf_counter()
         with self._infer_lock:
             try:

@@ -623,6 +623,7 @@ function LiveDetector({ embedded = false } = {}) {
         }
         audioContextRef.current = audioContext;
         sampleRateRef.current = audioContext.sampleRate;
+        console.debug("Capture settings", { ...settings, deviceId: undefined, groupId: undefined, contextHz: audioContext.sampleRate });
         const grantedCh = Number(settings?.channelCount || 1);
         channelCountRef.current = grantedCh === 2 ? 2 : 1;
 
@@ -680,6 +681,7 @@ function LiveDetector({ embedded = false } = {}) {
             const ws = wsRef.current;
             if (ws && ws.readyState === WebSocket.OPEN && wsConfiguredRef.current) {
                 try {
+                    console.debug("Outgoing PCM queue ms", 1000 * ws.bufferedAmount / (4 * channelCountRef.current * sampleRateRef.current));
                     ws.send(framedBuffer);
                 } catch {
                     if (pendingPcmRef.current.length >= MAX_PENDING_PCM_FRAMES) {
