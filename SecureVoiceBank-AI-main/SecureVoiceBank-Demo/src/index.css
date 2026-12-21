@@ -8457,3 +8457,199 @@ label,
     color: #e7eceb;
     word-break: break-word;
 }
+
+/* Microphone setup, room noise calibration, and live capture quality strip */
+.mic-setup-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 16px 20px;
+    margin-bottom: 16px;
+    box-shadow: var(--shadow);
+}
+
+.mic-setup-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.mic-setup-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    font-size: 14px;
+    color: var(--text);
+}
+
+.mic-setup-toggle {
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    color: var(--text-muted);
+    border-radius: 8px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mic-setup-body {
+    margin-top: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.mic-setup-controls {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+}
+
+.mic-setup-field,
+.mic-setup-noise-box {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.mic-setup-field > span,
+.mic-setup-noise-box > span {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+}
+
+.mic-setup-field select {
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface-soft);
+    color: var(--text);
+    font-size: 13px;
+}
+
+.mic-noise-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.mic-calibrate-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--primary-soft);
+    color: var(--primary);
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.mic-calibrate-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.mic-noise-reading {
+    font-size: 12.5px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.mic-granted-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+}
+
+.mic-setup-tips {
+    margin: 0;
+    padding-left: 18px;
+    font-size: 12.5px;
+    color: var(--text-muted);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.clip-indicator {
+    margin-left: 8px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--danger);
+    color: #fff;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+}
+
+.activity-fill.clipping {
+    background: var(--danger);
+}
+
+.live-quality-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 12px 0 14px;
+    padding: 8px 12px;
+    border-radius: 9px;
+    background: var(--surface-soft);
+    border: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.quality-pill {
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+}
+
+.quality-pill.quality-good {
+    background: var(--success-soft);
+    color: var(--success);
+}
+
+.quality-pill.quality-warn {
+    background: var(--warning-soft);
+    color: var(--warning);
+}
+
+.quality-pill.quality-bad {
+    background: var(--danger-soft);
+    color: var(--danger);
+}
+
+.quality-drop-warn {
+    color: var(--danger);
+}
+
+.mic-warn-banner {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+}
+
+@media (max-width: 760px) {
+    .mic-setup-controls {
+        grid-template-columns: 1fr;
+    }
+}

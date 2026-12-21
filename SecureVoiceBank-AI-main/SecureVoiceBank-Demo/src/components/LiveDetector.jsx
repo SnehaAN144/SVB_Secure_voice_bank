@@ -6,8 +6,16 @@ import {
 } from "../utils/history";
 import { getWsUrl } from "../utils/api";
 import {
+    RAW_DETECTION_DSP_CONSTRAINTS,
     requestMicrophoneStream,
     inspectMicrophoneDSP,
+    detectFeedbackRisk,
+    listAudioDevices,
+    measureAmbientNoiseFloor,
+    getSavedMicDeviceId,
+    saveMicDeviceId,
+    getSavedNoiseFloorDbfs,
+    saveNoiseFloorDbfs,
     formatMicrophoneError,
 } from "../utils/microphone";
 import pcmWorkletUrl from "../pcm-recorder-worklet.js?url";
@@ -18,11 +26,53 @@ import {
     ShieldCheck,
     ShieldAlert,
     LoaderCircle,
+    SlidersHorizontal,
+    Volume2,
+    AlertTriangle,
 } from "lucide-react";
 
 const MAX_RECONNECT_ATTEMPTS = 5;
 const WATCHDOG_PING_MS = 15000;
 const MAX_PENDING_PCM_FRAMES = 40; // bounded ~10s frame buffer during brief WS reconnect
+
+const SVB_HEADER_BYTES = 16;
+const SVB_FLAG_FLUSHED = 0x01;
+
+function packSvbPcmFrame(float32Samples, seq, sampleRate, channels, flushed = false) {
+    const samples =
+        float32Samples instanceof Float32Array
+            ? float32Samples
+            : new Float32Array(float32Samples);
+    const out = new ArrayBuffer(SVB_HEADER_BYTES + samples.byteLength);
+    const view = new DataView(out);
+    // Magic "SVB1"
+    view.setUint8(0, 0x53); // S
+    view.setUint8(1, 0x56); // V
+    view.setUint8(2, 0x42); // B
+    view.setUint8(3, 0x31); // 1
+    view.setUint32(4, seq >>> 0, true);
+    view.setUint32(8, Math.round(sampleRate) >>> 0, true);
+    view.setUint16(12, Math.max(1, channels) & 0xffff, true);
+    view.setUint16(14, flushed ? SVB_FLAG_FLUSHED : 0, true);
+    new Float32Array(out, SVB_HEADER_BYTES).set(samples);
+    return out;
+}
+
+function dbfsToMeterPercent(dbfs) {
+    if (!Number.isFinite(dbfs) || dbfs <= -60) return 0;
+    return Math.min(100, Math.max(0, Math.round(((dbfs + 60) / 60) * 100)));
+}
+
+const QUALITY_BADGE_LABELS = {
+    OK: "GOOD QUALITY",
+    TOO_QUIET: "TOO QUIET",
+    CLIPPING: "CLIPPING",
+    NOISY: "TOO NOISY",
+    NO_SPEECH: "NO SPEECH",
+    MUSIC_OR_NON_SPEECH: "NON-SPEECH SOUND",
+    ECHO: "ROOM ECHO",
+    BAND_LIMITED: "BAND-LIMITED",
+};
 
 function LiveDetector({ embedded = false } = {}) {
     const [isRecording, setIsRecording] = useState(false);
@@ -30,12 +80,33 @@ function LiveDetector({ embedded = false } = {}) {
     const [error, setError] = useState(null);
     const [errorDetails, setErrorDetails] = useState(null);
     const [notice, setNotice] = useState(null);
-    const [audioLevel, setAudioLevel] = useState(0);
+    const [feedbackWarning, setFeedbackWarning] = useState(null);
+
+    // Calibrated real-time level metering (dBFS)
+    const [levelDbfs, setLevelDbfs] = useState(-60);
+    const [peakDbfs, setPeakDbfs] = useState(-60);
+    const [isClippingNow, setIsClippingNow] = useState(false);
+
+    // Microphone setup & calibration state
+    const [inputDevices, setInputDevices] = useState([]);
+    const [outputDevices, setOutputDevices] = useState([]);
+    const [selectedDeviceId, setSelectedDeviceId] = useState(() => getSavedMicDeviceId());
+    const [showSetup, setShowSetup] = useState(true);
+    const [isMeasuringNoise, setIsMeasuringNoise] = useState(false);
+    const [ambientNoiseDbfs, setAmbientNoiseDbfs] = useState(() => getSavedNoiseFloorDbfs());
+    const [ambientNoiseStatus, setAmbientNoiseStatus] = useState(null);
+    const [grantedSettings, setGrantedSettings] = useState(null);
+    const [activeDeviceLabel, setActiveDeviceLabel] = useState("");
+
+    // Live detection + backend capture quality telemetry
     const [detectionResult, setDetectionResult] = useState(null);
     const [detectionHistory, setDetectionHistory] = useState([]);
     const [voiceStatus, setVoiceStatus] = useState("standby"); // standby | listening | uncertain | speech | silence
     const [voicedSeconds, setVoicedSeconds] = useState(0);
     const [minVoicedSeconds, setMinVoicedSeconds] = useState(3.0);
+    const [liveQuality, setLiveQuality] = useState(null);
+    const [transportStats, setTransportStats] = useState({ frames_received: 0, frames_dropped: 0, rejected_windows: 0 });
+    const [listeningReason, setListeningReason] = useState(null);
 
     const streamRef = useRef(null);
     const audioContextRef = useRef(null);
@@ -61,6 +132,72 @@ function LiveDetector({ embedded = false } = {}) {
     const latestHistoryRef = useRef([]);
     const sessionSavedRef = useRef(false);
     const sampleRateRef = useRef(48000);
+    const channelCountRef = useRef(1);
+    const grantedSettingsRef = useRef(null);
+    const deviceLabelRef = useRef("");
+    const ambientNoiseRef = useRef(ambientNoiseDbfs);
+    const selectedDeviceRef = useRef(selectedDeviceId);
+    const outputDevicesRef = useRef([]);
+    const expectedDspRef = useRef(RAW_DETECTION_DSP_CONSTRAINTS);
+
+    useEffect(() => {
+        ambientNoiseRef.current = ambientNoiseDbfs;
+    }, [ambientNoiseDbfs]);
+
+    useEffect(() => {
+        selectedDeviceRef.current = selectedDeviceId;
+    }, [selectedDeviceId]);
+
+    const refreshDevices = async () => {
+        const { inputs, outputs } = await listAudioDevices();
+        setInputDevices(inputs);
+        setOutputDevices(outputs);
+        outputDevicesRef.current = outputs;
+
+        // If saved device no longer exists, fall back cleanly to default
+        if (
+            selectedDeviceRef.current &&
+            inputs.length > 0 &&
+            !inputs.some((d) => d.deviceId === selectedDeviceRef.current)
+        ) {
+            setSelectedDeviceId("");
+            saveMicDeviceId("");
+        }
+        return { inputs, outputs };
+    };
+
+    const handleDeviceSelect = (event) => {
+        const id = event.target.value;
+        setSelectedDeviceId(id);
+        saveMicDeviceId(id);
+        if (recordingActiveRef.current) {
+            restartAudioInput(sessionIdRef.current, id);
+        }
+    };
+
+    const handleMeasureNoiseFloor = async () => {
+        if (isMeasuringNoise || isRecording) return;
+        setIsMeasuringNoise(true);
+        setError(null);
+        setAmbientNoiseStatus("Stay quiet for 2 seconds...");
+        try {
+            const res = await measureAmbientNoiseFloor(selectedDeviceRef.current, 2000);
+            setAmbientNoiseDbfs(res.rmsDbfs);
+            saveNoiseFloorDbfs(res.rmsDbfs);
+            setAmbientNoiseStatus(`${res.rmsDbfs} dBFS — ${res.status}`);
+            if (res.settings) {
+                setGrantedSettings(res.settings);
+            }
+            await refreshDevices();
+        } catch (err) {
+            const formatted = formatMicrophoneError(err);
+            setError(formatted.message);
+            setErrorDetails(formatted.technicalDetails);
+            setAmbientNoiseStatus(null);
+        } finally {
+            setIsMeasuringNoise(false);
+        }
+    };
 
     const clearTimers = () => {
         if (reconnectTimerRef.current) {
@@ -191,7 +328,7 @@ function LiveDetector({ embedded = false } = {}) {
                 aiWindows,
                 genuineWindows,
                 silenceWindows: 0,
-                threshold: Number(det.threshold || 45),
+                threshold: Number(det.threshold || 32.5),
                 duration: Number(duration.toFixed(1)),
                 model: det.model || "DF-Arena 1B",
             });
@@ -204,6 +341,14 @@ function LiveDetector({ embedded = false } = {}) {
         if (activeSessionId !== sessionIdRef.current) {
             return;
         }
+
+        if (data.quality) {
+            setLiveQuality(data.quality);
+        }
+        if (data.transport) {
+            setTransportStats(data.transport);
+        }
+
         const det = data.detection;
         if (!det) {
             return;
@@ -221,9 +366,12 @@ function LiveDetector({ embedded = false } = {}) {
                 window: w.window,
                 start: Number(w.start || 0),
                 end: Number(w.end || 0),
-                status: w.ai_probability >= Number(det.threshold || 45) ? "AI" : "GENUINE",
+                status: w.ai_probability >= Number(det.threshold || 32.5) ? "AI" : "GENUINE",
                 aiProbability: Number(w.ai_probability || 0),
                 aggregateAi: Number(w.aggregate_ai_probability ?? det.ai_probability ?? 0),
+                qualityScore: w.quality_score,
+                qualityReason: w.quality_reason,
+                snrDb: w.snr_db,
             }));
             latestHistoryRef.current = mapped;
             setDetectionHistory(mapped);
@@ -231,6 +379,7 @@ function LiveDetector({ embedded = false } = {}) {
 
         if (state === "LISTENING") {
             setIsAnalyzing(false);
+            setListeningReason(det.reason || data.quality?.user_message || null);
             if (!data.speech_detected && Number(data.total_stream_seconds || 0) >= 4.0) {
                 setVoiceStatus("silence");
             } else {
@@ -239,6 +388,7 @@ function LiveDetector({ embedded = false } = {}) {
             return;
         }
 
+        setListeningReason(null);
         latestDetectionRef.current = det;
         setDetectionResult(det);
         setIsAnalyzing(false);
@@ -264,6 +414,21 @@ function LiveDetector({ embedded = false } = {}) {
         }
     };
 
+    const sendWsConfig = (ws) => {
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        ws.send(
+            JSON.stringify({
+                type: "config",
+                sample_rate: sampleRateRef.current,
+                channels: channelCountRef.current,
+                format: "f32",
+                ambient_noise_dbfs: ambientNoiseRef.current,
+                device_label: deviceLabelRef.current,
+                track_settings: grantedSettingsRef.current,
+            })
+        );
+    };
+
     const connectLiveWebSocket = (activeSessionId) => {
         if (activeSessionId !== sessionIdRef.current || !recordingActiveRef.current) {
             return;
@@ -283,14 +448,7 @@ function LiveDetector({ embedded = false } = {}) {
             }
             reconnectAttemptsRef.current = 0;
             setError(null);
-            ws.send(
-                JSON.stringify({
-                    type: "config",
-                    sample_rate: sampleRateRef.current,
-                    channels: 1,
-                    format: "f32",
-                })
-            );
+            sendWsConfig(ws);
             wsConfiguredRef.current = true;
             flushPendingFrames(ws);
 
@@ -317,6 +475,9 @@ function LiveDetector({ embedded = false } = {}) {
                 if (msg.type === "ready" || msg.type === "configured") {
                     if (msg.min_voiced_seconds) {
                         setMinVoicedSeconds(Number(msg.min_voiced_seconds));
+                    }
+                    if (msg.browser_dsp && typeof msg.browser_dsp === "object") {
+                        expectedDspRef.current = msg.browser_dsp;
                     }
                     return;
                 }
@@ -392,27 +553,54 @@ function LiveDetector({ embedded = false } = {}) {
             return;
         }
         const analyser = analyserRef.current;
-        const data = new Uint8Array(analyser.frequencyBinCount);
-        analyser.getByteFrequencyData(data);
+        const timeBuf = new Float32Array(analyser.fftSize);
+        analyser.getFloatTimeDomainData(timeBuf);
 
-        let sum = 0;
-        for (let i = 0; i < data.length; i++) {
-            sum += data[i];
+        let sumSq = 0;
+        let peak = 0;
+        let clipped = 0;
+        for (let i = 0; i < timeBuf.length; i++) {
+            const v = timeBuf[i];
+            sumSq += v * v;
+            const a = Math.abs(v);
+            if (a > peak) peak = a;
+            if (a >= 0.985) clipped++;
         }
-        setAudioLevel(sum / data.length);
+        const rms = Math.sqrt(sumSq / Math.max(1, timeBuf.length));
+        const rmsDb = Math.max(-60, 20 * Math.log10(Math.max(rms, 1e-12)));
+        const pkDb = Math.max(-60, 20 * Math.log10(Math.max(peak, 1e-12)));
+        setLevelDbfs(Number(rmsDb.toFixed(1)));
+        setPeakDbfs(Number(pkDb.toFixed(1)));
+        setIsClippingNow(clipped >= 3 || peak >= 0.985);
+
         animationRef.current = requestAnimationFrame(updateAudioLevel);
     };
 
-    const startAudioCapture = async (activeSessionId) => {
-        const stream = await requestMicrophoneStream();
-        const { settings, warning } = inspectMicrophoneDSP(stream);
-        console.log("SecureVoiceBank MIC SETTINGS:", settings);
-        setNotice(warning);
+    const startAudioCapture = async (activeSessionId, overrideDeviceId = null) => {
+        const targetDeviceId =
+            overrideDeviceId !== null ? overrideDeviceId : selectedDeviceRef.current;
+
+        const stream = await requestMicrophoneStream({
+            deviceId: targetDeviceId,
+            dsp: expectedDspRef.current,
+        });
+        const { settings, label, warning } = inspectMicrophoneDSP(stream, expectedDspRef.current);
+        console.log("SecureVoiceBank MIC GRANTED SETTINGS:", { label, settings });
+
+        const { outputs } = await refreshDevices();
+        const fb = detectFeedbackRisk(stream, outputs);
 
         if (activeSessionId !== sessionIdRef.current || !recordingActiveRef.current) {
             stream.getTracks().forEach((t) => t.stop());
             return;
         }
+
+        grantedSettingsRef.current = settings;
+        deviceLabelRef.current = label;
+        setGrantedSettings(settings);
+        setActiveDeviceLabel(label);
+        setNotice(warning);
+        setFeedbackWarning(fb.sameDeviceWarning);
 
         streamRef.current = stream;
 
@@ -428,12 +616,15 @@ function LiveDetector({ embedded = false } = {}) {
             };
         }
 
-        const audioContext = new AudioContext();
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        const audioContext = new AudioCtx();
         if (audioContext.state === "suspended") {
             await audioContext.resume();
         }
         audioContextRef.current = audioContext;
         sampleRateRef.current = audioContext.sampleRate;
+        const grantedCh = Number(settings?.channelCount || 1);
+        channelCountRef.current = grantedCh === 2 ? 2 : 1;
 
         await audioContext.audioWorklet.addModule(pcmWorkletUrl);
 
@@ -446,11 +637,16 @@ function LiveDetector({ embedded = false } = {}) {
         sourceNodeRef.current = source;
 
         const analyser = audioContext.createAnalyser();
-        analyser.fftSize = 256;
-        analyser.smoothingTimeConstant = 0.8;
+        analyser.fftSize = 1024;
+        analyser.smoothingTimeConstant = 0.7;
         analyserRef.current = analyser;
 
-        const worklet = new AudioWorkletNode(audioContext, "pcm-recorder-processor");
+        const worklet = new AudioWorkletNode(audioContext, "pcm-recorder-processor", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            channelCountMode: "explicit",
+            channelCount: channelCountRef.current,
+        });
         pcmWorkletRef.current = worklet;
 
         const silentGain = audioContext.createGain();
@@ -474,44 +670,40 @@ function LiveDetector({ embedded = false } = {}) {
                 return;
             }
 
-            const float32Copy =
-                samples instanceof Float32Array ? samples : new Float32Array(samples);
-            const pcmBuffer = float32Copy.buffer;
+            const seq = Number(event.data.seq ?? 0);
+            const ch = Number(event.data.channels ?? channelCountRef.current ?? 1);
+            const sr = Number(event.data.sampleRate ?? sampleRateRef.current ?? 48000);
+            const flushed = Boolean(event.data.flushed);
+
+            const framedBuffer = packSvbPcmFrame(samples, seq, sr, ch, flushed);
 
             const ws = wsRef.current;
             if (ws && ws.readyState === WebSocket.OPEN && wsConfiguredRef.current) {
                 try {
-                    ws.send(pcmBuffer);
+                    ws.send(framedBuffer);
                 } catch {
                     if (pendingPcmRef.current.length >= MAX_PENDING_PCM_FRAMES) {
                         pendingPcmRef.current.shift();
                     }
-                    pendingPcmRef.current.push(pcmBuffer);
+                    pendingPcmRef.current.push(framedBuffer);
                 }
             } else if (recordingActiveRef.current) {
                 if (pendingPcmRef.current.length >= MAX_PENDING_PCM_FRAMES) {
                     pendingPcmRef.current.shift();
                 }
-                pendingPcmRef.current.push(pcmBuffer);
+                pendingPcmRef.current.push(framedBuffer);
             }
         };
 
         updateAudioLevel();
     };
 
-    const restartAudioInput = async (activeSessionId) => {
+    const restartAudioInput = async (activeSessionId, overrideDeviceId = null) => {
         try {
             teardownAudioGraph();
-            await startAudioCapture(activeSessionId);
+            await startAudioCapture(activeSessionId, overrideDeviceId);
             if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-                wsRef.current.send(
-                    JSON.stringify({
-                        type: "config",
-                        sample_rate: sampleRateRef.current,
-                        channels: 1,
-                        format: "f32",
-                    })
-                );
+                sendWsConfig(wsRef.current);
             }
             setError(null);
         } catch (err) {
@@ -534,8 +726,12 @@ function LiveDetector({ embedded = false } = {}) {
             setError(null);
             setErrorDetails(null);
             setNotice(null);
+            setFeedbackWarning(null);
             setDetectionResult(null);
             setDetectionHistory([]);
+            setLiveQuality(null);
+            setListeningReason(null);
+            setTransportStats({ frames_received: 0, frames_dropped: 0, rejected_windows: 0 });
             setVoicedSeconds(0);
             setVoiceStatus("listening");
             setIsAnalyzing(false);
@@ -552,7 +748,7 @@ function LiveDetector({ embedded = false } = {}) {
             connectLiveWebSocket(nextSession);
 
             setIsRecording(true);
-            console.log("Live microphone streaming started (WS /ws/live-detect).");
+            console.log("Live microphone streaming started (WS /ws/live-detect, SVB1 framed PCM).");
         } catch (err) {
             console.error("Microphone error:", err);
             recordingActiveRef.current = false;
@@ -572,7 +768,6 @@ function LiveDetector({ embedded = false } = {}) {
         recordingActiveRef.current = false;
         clearTimers();
 
-        // Flush remaining buffered PCM from worklet before tearing down audio graph
         if (pcmWorkletRef.current) {
             try {
                 pcmWorkletRef.current.port.postMessage("flush");
@@ -582,10 +777,11 @@ function LiveDetector({ embedded = false } = {}) {
         }
 
         const ws = wsRef.current;
-        setAudioLevel(0);
+        setLevelDbfs(-60);
+        setPeakDbfs(-60);
+        setIsClippingNow(false);
         setIsRecording(false);
 
-        // Give the flushed worklet message 120 ms to transmit before sending WS flush
         setTimeout(() => {
             teardownAudioGraph();
             if (ws && ws.readyState === WebSocket.OPEN) {
@@ -606,13 +802,15 @@ function LiveDetector({ embedded = false } = {}) {
         }, 120);
     };
 
-    // React to audio hardware hot-plug / Bluetooth mic switches mid-session
+    // Populate audio devices on mount and keep list synchronized on hot-plug
     useEffect(() => {
+        refreshDevices();
         const mediaDevices = navigator?.mediaDevices;
         if (!mediaDevices || typeof mediaDevices.addEventListener !== "function") {
             return undefined;
         }
         const handleDeviceChange = () => {
+            refreshDevices();
             if (!recordingActiveRef.current) {
                 return;
             }
@@ -649,10 +847,10 @@ function LiveDetector({ embedded = false } = {}) {
     }, [detectionHistory]);
 
     // --------------------------------------------------
-    // UI values
+    // UI derived values
     // --------------------------------------------------
 
-    const activityPercent = Math.min(100, Math.round((audioLevel / 128) * 100));
+    const meterPercent = dbfsToMeterPercent(levelDbfs);
     const listeningPercent = Math.min(
         100,
         Math.round((voicedSeconds / Math.max(minVoicedSeconds, 0.1)) * 100)
@@ -664,6 +862,15 @@ function LiveDetector({ embedded = false } = {}) {
         voiceStatus === "uncertain" || detectionResult?.verdict === "UNCERTAIN";
     const isListening = voiceStatus === "listening" && !detectionResult;
     const isSilence = voiceStatus === "silence" && !detectionResult;
+
+    const qualityCode = liveQuality?.reason_code || detectionResult?.quality_reason || "OK";
+    const qualityBadgeLabel = QUALITY_BADGE_LABELS[qualityCode] || qualityCode;
+    const qualityTone =
+        qualityCode === "OK"
+            ? "good"
+            : ["CLIPPING", "TOO_QUIET", "NO_SPEECH", "MUSIC_OR_NON_SPEECH"].includes(qualityCode)
+                ? "bad"
+                : "warn";
 
     const totalWindows = detectionHistory.length;
     const aiWindows = detectionHistory.filter((item) => item.status === "AI").length;
@@ -691,9 +898,9 @@ function LiveDetector({ embedded = false } = {}) {
                     )}
 
                     <p>
-                        Speak naturally into your microphone. SecureVoiceBank streams
-                        continuous PCM audio and converges on a smoothed verdict after
-                        {` ${minVoicedSeconds.toFixed(0)}s `}of voiced speech.
+                        Speak naturally into your microphone. SecureVoiceBank checks
+                        capture quality on every window and converges on a smoothed verdict
+                        after {`${minVoicedSeconds.toFixed(0)}s `}of clean voiced speech.
                     </p>
                 </div>
 
@@ -703,6 +910,95 @@ function LiveDetector({ embedded = false } = {}) {
                     <span className="status-dot" />
                     {isRecording ? "MICROPHONE ACTIVE" : "STANDBY"}
                 </div>
+            </div>
+
+            {/* MICROPHONE SETUP & NOISE CALIBRATION CARD */}
+            <div className="mic-setup-card">
+                <div className="mic-setup-header">
+                    <div className="mic-setup-title">
+                        <SlidersHorizontal size={16} />
+                        <span>Microphone Setup &amp; Room Noise Calibration</span>
+                    </div>
+                    <button
+                        type="button"
+                        className="mic-setup-toggle"
+                        onClick={() => setShowSetup((v) => !v)}
+                    >
+                        {showSetup ? "Hide Setup" : "Show Setup"}
+                    </button>
+                </div>
+
+                {showSetup && (
+                    <div className="mic-setup-body">
+                        <div className="mic-setup-controls">
+                            <label className="mic-setup-field">
+                                <span>INPUT MICROPHONE</span>
+                                <select
+                                    value={selectedDeviceId}
+                                    onChange={handleDeviceSelect}
+                                    disabled={isMeasuringNoise}
+                                    data-testid="mic-device-select"
+                                >
+                                    <option value="">Default System Microphone</option>
+                                    {inputDevices.map((dev) => (
+                                        <option key={dev.deviceId} value={dev.deviceId}>
+                                            {dev.label}
+                                        </option>
+                                    ))}
+                                </select>
+                            </label>
+
+                            <div className="mic-setup-noise-box">
+                                <span>ROOM NOISE FLOOR</span>
+                                <div className="mic-noise-row">
+                                    <button
+                                        type="button"
+                                        className="mic-calibrate-btn"
+                                        onClick={handleMeasureNoiseFloor}
+                                        disabled={isMeasuringNoise || isRecording}
+                                        data-testid="measure-noise-btn"
+                                    >
+                                        <Volume2 size={15} />
+                                        {isMeasuringNoise
+                                            ? "Measuring (stay quiet 2s)..."
+                                            : "Measure Room Noise (2s)"}
+                                    </button>
+                                    <span className="mic-noise-reading" data-testid="noise-floor-reading">
+                                        {ambientNoiseStatus
+                                            ? ambientNoiseStatus
+                                            : ambientNoiseDbfs !== null
+                                                ? `Calibrated: ${ambientNoiseDbfs} dBFS`
+                                                : "Not measured yet"}
+                                    </span>
+                                </div>
+                            </div>
+                        </div>
+
+                        {grantedSettings && (
+                            <div className="mic-granted-bar" data-testid="mic-granted-settings">
+                                <span>
+                                    Granted: <strong>{activeDeviceLabel || "Active Mic"}</strong>
+                                </span>
+                                <span>{grantedSettings.sampleRate || 48000} Hz</span>
+                                <span>{grantedSettings.channelCount || 1} ch</span>
+                                <span>
+                                    DSP: EC={String(Boolean(grantedSettings.echoCancellation))},
+                                    NS={String(Boolean(grantedSettings.noiseSuppression))},
+                                    AGC={String(Boolean(grantedSettings.autoGainControl))}
+                                </span>
+                            </div>
+                        )}
+
+                        <ul className="mic-setup-tips">
+                            <li>Keep the microphone 15–30 cm away in a quiet room (avoid fans, typing, and TV).</li>
+                            <li>Aim for input levels between -28 dBFS and -10 dBFS without triggering CLIP.</li>
+                            <li>
+                                For human voice tests, wear headphones if playing audio. For speaker-played AI
+                                tests, keep speaker volume moderate so the mic does not clip or feed back.
+                            </li>
+                        </ul>
+                    </div>
+                )}
             </div>
 
             {/* MAIN CARD */}
@@ -728,24 +1024,51 @@ function LiveDetector({ embedded = false } = {}) {
 
                     <p>
                         {isRecording
-                            ? "Continuous raw PCM stream analyzed in overlapping 4s windows (1s hop) with Silero VAD and temporal smoothing."
-                            : "Start the microphone to begin live voice analysis."}
+                            ? "Lossless sequence-numbered PCM stream with capture quality gating, Silero VAD, and quality-weighted temporal smoothing."
+                            : "Select your microphone, optionally measure 2 s of room noise, then start live detection."}
                     </p>
 
-                    {/* ACTIVITY */}
+                    {/* CALIBRATED INPUT LEVEL METER */}
                     <div className="activity-section">
                         <div className="activity-header">
-                            <span>MICROPHONE ACTIVITY</span>
-                            <span>{activityPercent}%</span>
+                            <span>INPUT LEVEL (CALIBRATED dBFS)</span>
+                            <span>
+                                {isRecording ? `${levelDbfs} dBFS (peak ${peakDbfs} dBFS)` : "Standby"}
+                                {isClippingNow && (
+                                    <strong className="clip-indicator"> CLIP!</strong>
+                                )}
+                            </span>
                         </div>
 
                         <div className="activity-bar">
                             <div
-                                className="activity-fill"
-                                style={{ width: `${activityPercent}%` }}
+                                className={`activity-fill ${isClippingNow ? "clipping" : ""}`}
+                                style={{ width: `${meterPercent}%` }}
                             />
                         </div>
                     </div>
+
+                    {/* LIVE CAPTURE QUALITY TELEMETRY STRIP */}
+                    {liveQuality && (
+                        <div className="live-quality-strip" data-testid="live-quality-panel">
+                            <span className={`quality-pill quality-${qualityTone}`} data-testid="quality-reason-badge">
+                                {qualityBadgeLabel} · {liveQuality.quality_percent}%
+                            </span>
+                            <span>SNR: <strong>{liveQuality.snr_db} dB</strong></span>
+                            <span>Noise: <strong>{liveQuality.noise_floor_dbfs} dBFS</strong></span>
+                            <span>
+                                Clip: <strong>{(Number(liveQuality.clipping_ratio || 0) * 100).toFixed(2)}%</strong>
+                            </span>
+                            <span>
+                                Echo: <strong>{Math.round(Number(liveQuality.echo_reverb_score || 0) * 100)}%</strong>
+                            </span>
+                            {transportStats.frames_dropped > 0 && (
+                                <span className="quality-drop-warn">
+                                    Dropped: <strong>{transportStats.frames_dropped}</strong>
+                                </span>
+                            )}
+                        </div>
+                    )}
 
                     {/* BUTTON */}
                     {!isRecording ? (
@@ -764,6 +1087,13 @@ function LiveDetector({ embedded = false } = {}) {
                             <MicOff size={19} />
                             Stop Detection
                         </button>
+                    )}
+
+                    {feedbackWarning && (
+                        <div className="analysis-notice mic-warn-banner" role="status">
+                            <AlertTriangle size={15} />
+                            <span>{feedbackWarning}</span>
+                        </div>
                     )}
 
                     {notice && (
@@ -824,11 +1154,15 @@ function LiveDetector({ embedded = false } = {}) {
 
                     <h3>
                         {isListening
-                            ? `Listening... (${listeningPercent}%)`
+                            ? liveQuality && !liveQuality.passed_gate && qualityCode !== "NO_SPEECH"
+                                ? `Listening... (${qualityBadgeLabel})`
+                                : `Listening... (${listeningPercent}%)`
                             : isSilence
-                                ? "SILENCE / NO SPEECH DETECTED"
+                                ? liveQuality && qualityCode !== "NO_SPEECH" && qualityCode !== "OK"
+                                    ? `Listening... (${qualityBadgeLabel})`
+                                    : "SILENCE / NO SPEECH DETECTED"
                                 : isUncertain
-                                    ? "UNCERTAIN — GATHERING MORE SPEECH"
+                                    ? "UNCERTAIN — GATHERING CLEANER SPEECH"
                                     : isAI
                                         ? "AI / SPOOF VOICE DETECTED"
                                         : isGenuine
@@ -838,19 +1172,21 @@ function LiveDetector({ embedded = false } = {}) {
 
                     <p>
                         {isListening
-                            ? `Collecting voiced speech (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s required before first verdict).`
+                            ? listeningReason ||
+                              `Collecting clean voiced speech (${voicedSeconds.toFixed(1)}s / ${minVoicedSeconds.toFixed(1)}s required before first verdict).`
                             : isSilence
-                                ? "No speech detected yet. Speak naturally into the microphone."
+                                ? liveQuality?.user_message ||
+                                  "No speech detected yet. Speak naturally into the microphone."
                                 : isUncertain
                                     ? detectionResult?.reason ||
                                       "Score is near the decision boundary; continue speaking for a converged verdict."
                                     : isAI
                                         ? isConfidenceVisible()
-                                            ? `Smoothed AI probability: ${detectionResult.ai_probability}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows).`
+                                            ? `Smoothed AI probability: ${detectionResult.ai_probability}% · Confidence: ${detectionResult.confidence}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows${qualityCode !== "OK" ? `, capture: ${qualityBadgeLabel}` : ""}).`
                                             : "Synthetic voice characteristics detected."
                                         : isGenuine
                                             ? isConfidenceVisible()
-                                                ? `Smoothed AI probability: ${detectionResult.ai_probability}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows).`
+                                                ? `Smoothed AI probability: ${detectionResult.ai_probability}% · Confidence: ${detectionResult.confidence}% (threshold ${detectionResult.threshold}%, ${detectionResult.windows_analyzed} windows${qualityCode !== "OK" ? `, capture: ${qualityBadgeLabel}` : ""}).`
                                                 : "Voice appears genuine based on smoothed speech windows."
                                             : "Start live detection and speak normally."}
                     </p>
@@ -878,6 +1214,9 @@ function LiveDetector({ embedded = false } = {}) {
 
                         <span className="timeline-count">
                             {detectionHistory.length} WINDOWS
+                            {transportStats.rejected_windows > 0
+                                ? ` · ${transportStats.rejected_windows} GATED`
+                                : ""}
                         </span>
                     </div>
 
@@ -915,7 +1254,7 @@ function LiveDetector({ embedded = false } = {}) {
                                     item.status === "SILENCE"
                                         ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: Silence`
                                         : isConfidenceVisible()
-                                            ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status} (window ${item.aiProbability}%, smoothed ${item.aggregateAi}%)`
+                                            ? `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status} (window ${item.aiProbability}%, smoothed ${item.aggregateAi}%, quality ${item.qualityScore ?? 100}%, SNR ${item.snrDb ?? "—"} dB)`
                                             : `${item.start.toFixed(1)}s – ${item.end.toFixed(1)}s: ${item.status}`
                                 }
                             >
