@@ -1,4 +1,4 @@
-﻿"""Bounded thread-safe ring buffer, capture quality gating, and live detection session.
+"""Bounded thread-safe ring buffer, capture quality gating, and live detection session.
 
 Architecture (identical preprocessing + inference path as file uploads):
   raw PCM capture (44.1/48 kHz, optional SVB1 sequence header) -> lossless binary transport ->
@@ -16,25 +16,24 @@ from __future__ import annotations
 
 import json
 import logging
-import struct
 import os
-import time
-from pathlib import Path
-import soundfile as sf
+import struct
 import threading
 import time
 import uuid
+from dataclasses import replace
+from pathlib import Path
 from typing import Optional
 
 import numpy as np
-
+import soundfile as sf
 from audio.decision import CalibrationConfig, DecisionSnapshot, TemporalDecisionEngine
 from audio.enhancement import apply_configured_enhancement
 from audio.loader import TARGET_SAMPLE_RATE, condition_mono_audio, downmix_to_mono
-from audio.quality import REASON_OK, WindowQuality, assess_window_quality
+from audio.quality import WindowQuality, assess_window_quality
+from audio.replay import DEFAULT_RULE, likelihood, protect
 from audio.vad import extract_voiced_speech
 from models.detector import (
-    HOP_SAMPLES,
     MIN_WINDOW_SAMPLES,
     WINDOW_SAMPLES,
     VoiceDetector,
@@ -274,6 +273,7 @@ class LiveDetectionSession:
         self.trace = os.getenv("SVB_DEBUG_TRACE") == "1"
         self.trace_dir = Path(__file__).resolve().parents[1] / "debug_audio" / uuid.uuid4().hex
         self.trace_count = 0
+        self.trace_context = None
         self.detector = detector
         self.input_sample_rate = int(sample_rate)
         self.channels = max(1, int(channels))
@@ -290,6 +290,7 @@ class LiveDetectionSession:
 
         self.buffer = BoundedPCMBuffer(self.input_sample_rate, max_seconds=self.max_buffer_seconds)
         self.engine = TemporalDecisionEngine(self.config)
+        self.rule = {**DEFAULT_RULE, **(self.config.replay_rule or {})}
 
         # Processing state (serialized by _eval_lock)
         self._eval_lock = threading.Lock()
@@ -326,7 +327,9 @@ class LiveDetectionSession:
 
     def reset(self) -> None:
         with self._eval_lock:
+            self.trace_context = None
             self.buffer.reset()
+            self.engine.config = self.config
             self.engine.reset()
             self._last_eval_raw_total = 0
             self._next_window_start = 0
@@ -379,6 +382,7 @@ class LiveDetectionSession:
 
             self.buffer = BoundedPCMBuffer(sr, max_seconds=self.max_buffer_seconds)
             self._hop_raw_samples = max(1, int(round(sr * self.config.hop_seconds)))
+            self.engine.config = self.config
             self.engine.reset()
             self._last_eval_raw_total = 0
             self._next_window_start = 0
@@ -656,7 +660,8 @@ class LiveDetectionSession:
                 raw_16k,
                 segments,
             ) = self._extract_voiced_for_eval()
-            self.trace_context = (raw_16k, voiced)
+            if self.trace:
+                self.trace_context = (raw_16k, voiced)
             voiced_end_abs = base_offset + voiced.size
 
             # Always assess latest raw 4 s window so UI shows real-time quality even during LISTENING/silence
@@ -787,7 +792,7 @@ class LiveDetectionSession:
                     else:
                         self._rejected_windows += 1
 
-            # Optional opt-in debug save of exact 16 kHz voiced audio received by model
+            # Legacy voiced buffer export, before per-window processing.
             if force_flush and self.debug_save_audio and voiced.size > 0 and self._debug_saved_path is None:
                 self._debug_saved_path = save_debug_audio(voiced, f"live_{self.session_id}")
 
@@ -804,12 +809,45 @@ class LiveDetectionSession:
             else:
                 snap = self.engine.update_voiced_only(
                     total_voiced_s,
-                    quality_score=q_active.quality_score if q_active is not None else None,
-                    quality_reason=q_active.reason_code if q_active is not None else None,
-                    quality_message=q_active.user_message if q_active is not None else None,
+                    quality_score=q_active.quality_score
+                    if q_active is not None
+                    else None,
+                    quality_reason=q_active.reason_code
+                    if q_active is not None
+                    else None,
+                    quality_message=q_active.user_message
+                    if q_active is not None
+                    else None,
                 )
 
+            last = self._window_history[-1] if self._window_history else {}
+            risk = last.get("session_replay_likelihood", 0.0)
+            poor = last.get(
+                "quality_score", 100
+            ) / 100 < self.config.quality_low_threshold or (
+                q_active is not None
+                and q_active.quality_score < self.config.quality_low_threshold
+            )
+            snap = protect(
+                snap,
+                max(risk, last.get("replay_likelihood", 0)),
+                poor,
+                self.rule,
+                force_flush,
+            )
             det_dict = snap.to_api_dict()
+            det_dict["replay_likelihood"] = risk
+            if (
+                self.trace
+                and self.trace_count
+                and last
+                and (force_flush or new_windows_scored)
+            ):
+                path = self.trace_dir / f"{self.trace_count:06}" / "06_prediction.json"
+                info = json.loads(path.read_text())
+                info["session_decision"] = det_dict
+                info["final"] = force_flush
+                path.write_text(json.dumps(info,default=float))
             det_dict["model"] = "DF-Arena 1B"
             det_dict["device"] = self.detector.device
             det_dict["window_results"] = list(self._window_history[-60:])
@@ -840,6 +878,8 @@ class LiveDetectionSession:
                 "new_windows": new_windows_scored,
                 "detection": det_dict,
             }
+            if self.trace:
+                logger.info("Live trace %s transport %s", self.trace_dir.name, payload["transport"])
             return payload
 
     def _maybe_score_and_record(
@@ -879,6 +919,7 @@ class LiveDetectionSession:
             )
             return None
 
+        started = time.perf_counter()
         proc_audio, was_enhanced = apply_configured_enhancement(
             win_audio,
             mode=self.config.enhancement_mode,
@@ -892,15 +933,25 @@ class LiveDetectionSession:
         if was_enhanced:
             self._enhancement_applied_count += 1
 
-        started = time.perf_counter()
         if self.trace:
-            from audio.loader import normalize_window_rms
-            exact = normalize_window_rms(proc_audio.astype(np.float32, copy=False))
+            exact = self.detector.prepare_window(proc_audio)
             scored = self.detector.score_exact(exact.copy())
         else:
             scored = self.detector.score_window(proc_audio)
         p_ai = scored["ai_probability"]
         p_gen = scored["genuine_probability"]
+        risk = likelihood(quality.to_dict(), self.rule)
+        recent = self._window_history[-max(1, self.config.median_window - 1) :]
+        session_risk = float(np.mean([w["replay_likelihood"] for w in recent] + [risk]))
+        if (
+            session_risk >= self.rule["cutoff"]
+            and self.config.replay_threshold is not None
+        ):
+            self.engine.config = replace(
+                self.config, live_threshold=self.config.replay_threshold
+            ).for_mode("live")
+        else:
+            self.engine.config = self.config
         snap = self.engine.update(
             p_ai,
             voiced_seconds=voiced_s,
@@ -910,10 +961,19 @@ class LiveDetectionSession:
             quality_reason=quality.reason_code,
             quality_message=quality.user_message,
         )
+        snap = protect(
+            snap,
+            max(risk, session_risk),
+            quality.quality_score < self.config.quality_low_threshold,
+            self.rule,
+            False,
+        )
         self._window_counter += 1
 
         entry = {
             "window": self._window_counter,
+            "replay_likelihood": risk,
+            "session_replay_likelihood": session_risk,
             "start": round(start_s, 2),
             "end": round(end_s, 2),
             "ai_probability": round(p_ai * 100.0, 2),
@@ -928,22 +988,60 @@ class LiveDetectionSession:
             "quality_weight": round(quality.weight, 3),
             "snr_db": quality.snr_db,
             "quality_reason": quality.reason_code,
+            "capture_metrics": quality.to_dict(),
             "enhanced": bool(was_enhanced),
         }
         if self.trace:
+            processing_ms = (time.perf_counter() - started) * 1000
             self.trace_count += 1
             folder = self.trace_dir / f"{self.trace_count:06}"
             folder.mkdir(parents=True)
             native = self.buffer.snapshot()[0]
-            for i, (name, wave) in enumerate(zip(
-                ["01_raw_microphone","02_resampled_16k","03_vad_output","04_processed_window","05_exact_model_input"],
-                [native, *self.trace_context, proc_audio, exact])):
-                sf.write(folder / (name + ".wav"), wave, self.input_sample_rate if i == 0 else 16000, subtype="FLOAT")
-            info = dict(entry, sample_rate=16000, sample_count=len(exact), duration=len(exact)/16000,
-                        quality=quality.to_dict(), ai_score=p_ai, human_score=p_gen,
-                        processing_ms=(time.perf_counter()-started)*1000, decision=snap.to_api_dict(),
-                        native_rate=self.input_sample_rate, received=self._frames_received,
-                        dropped=self._frames_dropped, duplicates_or_late=self.duplicates)
+            for i, (name, wave) in enumerate(
+                zip(
+                    [
+                        "01_raw_microphone",
+                        "02_resampled_16k",
+                        "03_vad_output",
+                        "04_processed_window",
+                        "05_exact_model_input",
+                    ],
+                    [native, *self.trace_context, proc_audio, exact],
+                )
+            ):
+                sf.write(
+                    folder / (name + ".wav"),
+                    wave,
+                    self.input_sample_rate if i == 0 else 16000,
+                    subtype="FLOAT",
+                )
+            info = dict(
+                entry,
+                track={
+                    k: v
+                    for k, v in (self.track_settings or {}).items()
+                    if k
+                    in (
+                        "sampleRate",
+                        "channelCount",
+                        "echoCancellation",
+                        "autoGainControl",
+                        "noiseSuppression",
+                    )
+                },
+                sample_rate=16000,
+                sample_count=len(exact),
+                duration=len(exact) / 16000,
+                quality=quality.to_dict(),
+                ai_score=p_ai,
+                human_score=p_gen,
+                processing_ms=processing_ms,
+                decision=snap.to_api_dict(),
+                native_rate=self.input_sample_rate,
+                received=self._frames_received,
+                dropped=self._frames_dropped,
+                duplicates_or_late=self.duplicates,
+            )
             (folder / "06_prediction.json").write_text(json.dumps(info, default=float))
         self._window_history.append(entry)
 
@@ -953,6 +1051,8 @@ class LiveDetectionSession:
                     "event": "live_window_scored",
                     "session_id": self.session_id,
                     "window": self._window_counter,
+                    "replay_likelihood": risk,
+                    "session_replay_likelihood": session_risk,
                     "start_s": entry["start"],
                     "end_s": entry["end"],
                     "voiced_s": round(voiced_s, 2),
@@ -972,4 +1072,3 @@ class LiveDetectionSession:
             )
         )
         return entry
-

@@ -899,6 +899,7 @@ function LiveDetector({ embedded = false } = {}) {
                         <h1>Direct Voice Detection</h1>
                     )}
 
+                    <p>For direct audio, upload the original recording to avoid speaker and room distortion.</p>
                     <p>
                         Speak naturally into your microphone. SecureVoiceBank checks
                         capture quality on every window and converges on a smoothed verdict
@@ -1194,6 +1195,9 @@ function LiveDetector({ embedded = false } = {}) {
                     </p>
                 </div>
 
+                {isAI && detectionResult?.reason?.includes("lower confidence") && (
+                    <p role="status">{detectionResult.reason}</p>
+                )}
                 {/* SCORE */}
                 {detectionResult && isConfidenceVisible() && (
                     <div className="live-score">

@@ -278,7 +278,7 @@ class VoiceDetector:
     # SCORE ONE 64,600-SAMPLE WINDOW
     # ========================================================
 
-    def score_window(self, audio_window: np.ndarray) -> dict:
+    def prepare_window(self, audio_window: np.ndarray) -> np.ndarray:
         if not self.ready or self.detector is None:
             raise RuntimeError(self.load_error or "Voice detector model is not loaded.")
 
@@ -289,9 +289,10 @@ class VoiceDetector:
             )
         if window.size != WINDOW_SAMPLES:
             window = tile_pad_audio(window, WINDOW_SAMPLES)
-        window = normalize_window_rms(window)
+        return normalize_window_rms(window)
 
-        return self.score_exact(window)
+    def score_window(self, audio_window: np.ndarray) -> dict:
+        return self.score_exact(self.prepare_window(audio_window))
 
     def score_exact(self, window):
         """Pipeline boundary, deliberately skip all app conditioning."""

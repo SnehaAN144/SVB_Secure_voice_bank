@@ -39,6 +39,8 @@ class CalibrationConfig:
     threshold: float = 0.44
     upload_threshold: Optional[float] = None
     live_threshold: Optional[float] = None
+    replay_threshold: Optional[float] = None
+    replay_rule: Optional[dict] = None
     uncertain_low: float = 0.405
     uncertain_high: float = 0.475
     hysteresis_margin: float = 0.08
@@ -79,6 +81,8 @@ class CalibrationConfig:
             threshold=target_t,
             upload_threshold=self.upload_threshold,
             live_threshold=self.live_threshold,
+            replay_threshold=self.replay_threshold,
+            replay_rule=self.replay_rule,
             uncertain_low=round(max(0.0, target_t - half_band), 4),
             uncertain_high=round(min(1.0, target_t + half_band), 4),
             hysteresis_margin=self.hysteresis_margin,
