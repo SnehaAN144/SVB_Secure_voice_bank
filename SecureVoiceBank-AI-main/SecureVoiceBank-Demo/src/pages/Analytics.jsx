@@ -960,11 +960,11 @@ function Analytics() {
                                         <div
                                             className={`recent-analysis-icon ${isAI
                                                 ? "recent-ai"
-                                                : "recent-genuine"
+                                                : entry.verdict === "UNCERTAIN" ? "" : "recent-genuine"
                                                 }`}
                                         >
 
-                                            {isAI ? (
+                                            {entry.verdict === "UNCERTAIN" ? "?" : isAI ? (
                                                 <ShieldAlert
                                                     size={16}
                                                 />
@@ -982,7 +982,7 @@ function Analytics() {
                                             <strong>
                                                 {isAI
                                                     ? "AI / SPOOF VOICE"
-                                                    : "GENUINE HUMAN VOICE"}
+                                                    : entry.verdict === "UNCERTAIN" ? "UNCERTAIN" : "GENUINE HUMAN VOICE"}
                                             </strong>
 
                                             <span>

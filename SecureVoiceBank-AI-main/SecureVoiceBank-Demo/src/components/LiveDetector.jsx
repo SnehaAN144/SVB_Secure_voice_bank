@@ -287,12 +287,17 @@ function LiveDetector({ embedded = false } = {}) {
             return;
         }
 
-        const det = finalDetection || latestDetectionRef.current;
+        let det = finalDetection || latestDetectionRef.current;
+        if (!finalDetection && det?.windows_analyzed > 0) {
+            // A dropped final message must never turn a preview into a saved verdict.
+            det = { ...det, label: "UNCERTAIN", verdict: "UNCERTAIN", confidence: 0,
+                reason: "Final analysis was interrupted." };
+        }
         const windows = latestHistoryRef.current;
 
         if (
             !det ||
-            !["AI", "GENUINE"].includes(det.verdict) ||
+            !["AI", "GENUINE", "UNCERTAIN"].includes(det.verdict) ||
             Number(det.windows_analyzed || 0) === 0
         ) {
             return;
@@ -314,6 +319,7 @@ function LiveDetector({ embedded = false } = {}) {
             saveHistory({
                 source: "Live Voice",
                 verdict: det.verdict,
+                reason: det.reason,
                 label: det.label,
                 confidence: Number(Number(det.confidence || 0).toFixed(2)),
                 averageAi: Number(Number(det.ai_probability || 0).toFixed(2)),

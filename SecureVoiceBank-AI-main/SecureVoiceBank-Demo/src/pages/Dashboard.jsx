@@ -420,7 +420,7 @@ function Dashboard({ history }) {
                                         {latestVoice ? (
                                             <div className="securevoicebank-latest-result">
                                                 <span>Latest result</span>
-                                                <strong>{latestVoice.verdict === "AI" ? "AI DETECTED" : "GENUINE VOICE"}</strong>
+                                                <strong>{latestVoice.verdict === "UNCERTAIN" ? "UNCERTAIN" : latestVoice.verdict === "AI" ? "AI DETECTED" : "GENUINE VOICE"}</strong>
                                                 <small>{formatRelativeTime(latestVoice.timestamp)}</small>
                                             </div>
                                         ) : (
@@ -586,14 +586,14 @@ function Dashboard({ history }) {
                                                                     : "call"
                                                                 : isAI
                                                                     ? "threat"
-                                                                    : "genuine"
+                                                                    : entry.verdict === "UNCERTAIN" ? "" : "genuine"
                                                                 }`}
                                                         >
                                                             {isCallShield
                                                                 ? <Phone size={16} />
                                                                 : isAI
                                                                     ? <AlertTriangle size={16} />
-                                                                    : <CheckCircle2 size={16} />}
+                                                                    : entry.verdict === "UNCERTAIN" ? "?" : <CheckCircle2 size={16} />}
                                                         </div>
                                                         <div className="securevoicebank-activity-info">
                                                             <strong>
@@ -601,7 +601,7 @@ function Dashboard({ history }) {
                                                                     ? `CallShield · ${riskLevel || "ANALYZED"}`
                                                                     : isAI
                                                                         ? "AI voice detected"
-                                                                        : "Genuine voice detected"}
+                                                                        : entry.verdict === "UNCERTAIN" ? "Uncertain voice result" : "Genuine voice detected"}
                                                             </strong>
                                                             <span>
                                                                 {entry.source || "Voice analysis"} · {formatRelativeTime(entry.timestamp)}
@@ -610,7 +610,7 @@ function Dashboard({ history }) {
                                                         <div className="securevoicebank-activity-result">
                                                             {isCallShield
                                                                 ? `${Number(entry.callShieldRiskScore || 0)} / 100`
-                                                                : isAI
+                                                                : entry.verdict === "UNCERTAIN" ? "Uncertain" : isAI
                                                                     ? formatProbability(
                                                                         entry.peakAi ??
                                                                         entry.maximumAiProbability ??

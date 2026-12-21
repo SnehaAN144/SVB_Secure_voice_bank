@@ -227,11 +227,11 @@ function History() {
                                     <div
                                         className={`history-result-icon ${isAI
                                             ? "history-ai"
-                                            : "history-genuine"
+                                            : entry.verdict === "UNCERTAIN" ? "" : "history-genuine"
                                             }`}
                                     >
 
-                                        {isAI ? (
+                                        {entry.verdict === "UNCERTAIN" ? "?" : isAI ? (
                                             <ShieldAlert
                                                 size={20}
                                             />
@@ -251,13 +251,13 @@ function History() {
                                             <strong>
                                                 {isAI
                                                     ? "AI / SPOOF VOICE"
-                                                    : "GENUINE HUMAN VOICE"}
+                                                    : entry.verdict === "UNCERTAIN" ? "UNCERTAIN" : "GENUINE HUMAN VOICE"}
                                             </strong>
 
                                             <span
                                                 className={`history-badge ${isAI
                                                     ? "history-badge-ai"
-                                                    : "history-badge-genuine"
+                                                    : entry.verdict === "UNCERTAIN" ? "" : "history-badge-genuine"
                                                     }`}
                                             >
                                                 {entry.verdict}
