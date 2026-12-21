@@ -1,4 +1,4 @@
-"""Bounded thread-safe ring buffer, capture quality gating, and live detection session.
+﻿"""Bounded thread-safe ring buffer, capture quality gating, and live detection session.
 
 Architecture (identical preprocessing + inference path as file uploads):
   raw PCM capture (44.1/48 kHz, optional SVB1 sequence header) -> lossless binary transport ->
@@ -716,7 +716,7 @@ class LiveDetectionSession:
                         if w_entry is not None:
                             new_windows_scored.append(w_entry)
                         self._last_scored_window_end = start_abs + WINDOW_SAMPLES
-                        start_abs += HOP_SAMPLES
+                        start_abs += max(1, round(self.config.hop_seconds * TARGET_SAMPLE_RATE))
                         self._next_window_start = start_abs
 
                     if force_flush and (voiced_end_abs - self._last_scored_window_end) >= (TARGET_SAMPLE_RATE // 2):
@@ -972,3 +972,4 @@ class LiveDetectionSession:
             )
         )
         return entry
+
