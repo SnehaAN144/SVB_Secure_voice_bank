@@ -18,6 +18,8 @@ import {
 } from "lucide-react";
 
 
+const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
+
 function AudioAnalyzer() {
 
     const waveformRef = useRef(null);
@@ -25,6 +27,7 @@ function AudioAnalyzer() {
 
     const [audioFile, setAudioFile] = useState(null);
     const [audioUrl, setAudioUrl] = useState(null);
+    const [isDragging, setIsDragging] = useState(false);
 
     const [isPlaying, setIsPlaying] = useState(false);
 
@@ -134,6 +137,19 @@ function AudioAnalyzer() {
 
 
     /* ==========================================================
+       REVOKE BLOB URL ON CHANGE OR UNMOUNT
+       ========================================================== */
+
+    useEffect(() => {
+        if (!audioUrl) {
+            return undefined;
+        }
+        return () => {
+            URL.revokeObjectURL(audioUrl);
+        };
+    }, [audioUrl]);
+
+    /* ==========================================================
        FILE SELECTION
        ========================================================== */
 
@@ -152,6 +168,7 @@ function AudioAnalyzer() {
             "audio/flac",
             "audio/ogg",
             "audio/aac",
+            "audio/webm",
         ];
 
 
@@ -161,22 +178,21 @@ function AudioAnalyzer() {
                 /\.(mp3|mpeg|mpga|wav|m4a|flac|ogg|aac|webm)$/i
             )
         ) {
-
-            alert(
-                "Please select a supported audio file."
+            setError(
+                "Unsupported file format. Please choose a WAV, MP3, MPEG, M4A, FLAC, OGG, AAC, or WebM recording."
             );
-
             return;
-
         }
 
-
-        if (audioUrl) {
-
-            URL.revokeObjectURL(audioUrl);
-
+        if (file.size === 0) {
+            setError("The selected audio file is empty.");
+            return;
         }
 
+        if (file.size > MAX_UPLOAD_BYTES) {
+            setError("Audio file exceeds the 20 MB maximum upload limit.");
+            return;
+        }
 
         const newUrl = URL.createObjectURL(file);
 
@@ -206,6 +222,7 @@ function AudioAnalyzer() {
         const file = event.target.files?.[0];
 
         handleFile(file);
+        event.target.value = "";
 
     };
 
@@ -217,6 +234,7 @@ function AudioAnalyzer() {
     const handleDrop = (event) => {
 
         event.preventDefault();
+        setIsDragging(false);
 
         const file = event.dataTransfer.files?.[0];
 
@@ -228,7 +246,17 @@ function AudioAnalyzer() {
     const handleDragOver = (event) => {
 
         event.preventDefault();
+        if (!isDragging) {
+            setIsDragging(true);
+        }
 
+    };
+
+    const handleDragLeave = (event) => {
+        if (event.currentTarget.contains(event.relatedTarget)) {
+            return;
+        }
+        setIsDragging(false);
     };
 
 
@@ -365,12 +393,6 @@ function AudioAnalyzer() {
        ========================================================== */
 
     const resetAudio = () => {
-
-        if (audioUrl) {
-
-            URL.revokeObjectURL(audioUrl);
-
-        }
 
         setAudioFile(null);
 
@@ -527,9 +549,10 @@ function AudioAnalyzer() {
                    ==================================================== */
 
                 <div
-                    className="upload-zone"
+                    className={`upload-zone ${isDragging ? "upload-zone-dragging" : ""}`}
                     onDrop={handleDrop}
                     onDragOver={handleDragOver}
+                    onDragLeave={handleDragLeave}
                 >
 
                     <div className="upload-icon">
@@ -540,12 +563,12 @@ function AudioAnalyzer() {
 
 
                     <h3>
-                        Drop an audio file here
+                        {isDragging ? "Release to load audio file" : "Drop an audio file here"}
                     </h3>
 
 
                     <p>
-                        or choose a recording from your computer
+                        or choose a recording from your computer (max 20 MB)
                     </p>
 
 
@@ -557,7 +580,7 @@ function AudioAnalyzer() {
 
                         <input
                             type="file"
-                            accept="audio/*"
+                            accept="audio/*,.mpeg,.mpga"
                             onChange={handleInputChange}
                             hidden
                         />
@@ -567,9 +590,16 @@ function AudioAnalyzer() {
 
                     <div className="upload-formats">
 
-                        WAV · MP3 · MPEG · M4A · FLAC · OGG · AAC
+                        WAV · MP3 · MPEG · M4A · FLAC · OGG · AAC · WebM
 
                     </div>
+
+                    {error && (
+                        <div className="analysis-error" role="alert">
+                            <strong>Invalid audio file</strong>
+                            <span>{error}</span>
+                        </div>
+                    )}
 
                 </div>
 

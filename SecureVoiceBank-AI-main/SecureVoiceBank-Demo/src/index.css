@@ -1295,6 +1295,11 @@ a:focus-visible {
     background: #fef8eb !important;
 }
 
+.upload-zone-dragging {
+    border-color: var(--primary) !important;
+    background: var(--primary-soft) !important;
+}
+
 .timeline-skipped {
     opacity: 0.78;
 }
