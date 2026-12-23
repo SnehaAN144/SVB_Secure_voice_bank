@@ -2,7 +2,7 @@ import {
     getStorageItem,
     removeStorageItem,
     setStorageItem,
-} from "./storage";
+} from "./storage.js";
 
 const HISTORY_KEY = "securevoicebank_detection_history";
 
