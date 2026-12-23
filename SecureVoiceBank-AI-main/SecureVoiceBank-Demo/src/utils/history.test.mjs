@@ -31,12 +31,20 @@ function installMockWindow(initial = {}) {
     return { map, events };
 }
 
-test("getHistory returns empty list when storage is empty or malformed JSON", () => {
+test("getHistory returns empty list when storage is empty, malformed JSON, or non-array", () => {
     installMockWindow();
     assert.deepEqual(getHistory(), []);
 
     installMockWindow({ securevoicebank_detection_history: "{not valid json" });
     assert.deepEqual(getHistory(), []);
+
+    installMockWindow({ securevoicebank_detection_history: '{"not":"an array"}' });
+    assert.deepEqual(getHistory(), []);
+
+    installMockWindow({
+        securevoicebank_detection_history: JSON.stringify([null, "bad", { id: 1, verdict: "AI" }]),
+    });
+    assert.equal(getHistory().length, 1);
 });
 
 test("saveHistory prepends entries, assigns id/timestamp, and dispatches update event", () => {

@@ -14,7 +14,7 @@ import Settings from "./pages/Settings";
 import Dashboard from "./pages/Dashboard";
 
 import { getHistory } from "./utils/history";
-import { getStorageItem, setStorageItem } from "./utils/storage";
+import { getStorageItem, parseStoredJson, setStorageItem } from "./utils/storage";
 
 
 function App() {
@@ -41,17 +41,15 @@ function App() {
     };
 
     const handleLogin = ({ email, password, rememberMe }) => {
-        const storedAccount = getStorageItem("securevoicebank_account");
+        const account = parseStoredJson("securevoicebank_account", null);
 
-        if (!storedAccount) {
+        if (!account || typeof account !== "object" || typeof account.email !== "string") {
             setAuthPage("signup");
             return {
                 success: false,
                 error: "No account found. Please create an account first.",
             };
         }
-
-        const account = JSON.parse(storedAccount);
 
         if (
             account.email.toLowerCase() !== email.toLowerCase() ||

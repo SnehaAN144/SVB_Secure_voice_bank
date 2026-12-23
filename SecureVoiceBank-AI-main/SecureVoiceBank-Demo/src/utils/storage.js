@@ -59,3 +59,15 @@ export function removeStorageItem(key, storage = window.localStorage) {
         storage.removeItem(legacyKey);
     }
 }
+
+export function parseStoredJson(key, fallback = null, storage = window.localStorage) {
+    try {
+        const raw = getStorageItem(key, storage);
+        if (!raw) {
+            return fallback;
+        }
+        return JSON.parse(raw);
+    } catch {
+        return fallback;
+    }
+}

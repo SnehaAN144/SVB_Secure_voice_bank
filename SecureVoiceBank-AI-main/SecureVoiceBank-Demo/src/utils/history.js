@@ -1,24 +1,26 @@
 import {
-    getStorageItem,
+    parseStoredJson,
     removeStorageItem,
     setStorageItem,
 } from "./storage.js";
 
 const HISTORY_KEY = "securevoicebank_detection_history";
+const SETTINGS_KEY = "securevoicebank_settings";
+
+function readSettings() {
+    const parsed = parseStoredJson(SETTINGS_KEY, null);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return {};
+    }
+    return parsed;
+}
 
 export function getHistory() {
-    try {
-        const stored = getStorageItem(HISTORY_KEY);
-
-        if (!stored) {
-            return [];
-        }
-
-        return JSON.parse(stored);
-    } catch (error) {
-        console.error("Could not load SecureVoiceBank history:", error);
+    const parsed = parseStoredJson(HISTORY_KEY, []);
+    if (!Array.isArray(parsed)) {
         return [];
     }
+    return parsed.filter((item) => item && typeof item === "object");
 }
 
 
@@ -59,49 +61,10 @@ export function clearHistory() {
 }
 
 
-const SETTINGS_KEY = "securevoicebank_settings";
-
 export function isHistoryAutoSaveEnabled() {
-    try {
-        const stored =
-            getStorageItem(SETTINGS_KEY);
-
-        if (!stored) {
-            return true;
-        }
-
-        const settings = JSON.parse(stored);
-
-        return settings.autoSaveHistory !== false;
-
-    } catch (error) {
-        console.error(
-            "Could not load SecureVoiceBank settings:",
-            error
-        );
-
-        return true;
-    }
+    return readSettings().autoSaveHistory !== false;
 }
 
 export function isConfidenceVisible() {
-    try {
-        const stored =
-            getStorageItem(SETTINGS_KEY);
-
-        if (!stored) {
-            return true;
-        }
-
-        const settings = JSON.parse(stored);
-
-        return settings.showConfidence !== false;
-    } catch (error) {
-        console.error(
-            "Could not load SecureVoiceBank settings:",
-            error
-        );
-
-        return true;
-    }
+    return readSettings().showConfidence !== false;
 }

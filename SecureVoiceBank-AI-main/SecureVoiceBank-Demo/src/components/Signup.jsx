@@ -8,7 +8,7 @@ import {
     UserRound,
     Mail,
 } from "lucide-react";
-import { getStorageItem } from "../utils/storage";
+import { parseStoredJson } from "../utils/storage";
 
 function Signup({ onSignup, onBackToLogin }) {
     const [name, setName] = useState("");
@@ -47,15 +47,15 @@ function Signup({ onSignup, onBackToLogin }) {
             return;
         }
 
-        const existingAccount = getStorageItem("securevoicebank_account");
+        const account = parseStoredJson("securevoicebank_account", null);
 
-        if (existingAccount) {
-            const account = JSON.parse(existingAccount);
-
-            if (account.email.toLowerCase() === email.trim().toLowerCase()) {
-                setError("An account with this email already exists.");
-                return;
-            }
+        if (
+            account &&
+            typeof account.email === "string" &&
+            account.email.toLowerCase() === email.trim().toLowerCase()
+        ) {
+            setError("An account with this email already exists.");
+            return;
         }
 
         setIsLoading(true);
